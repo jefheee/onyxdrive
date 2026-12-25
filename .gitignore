@@ -1,0 +1,42 @@
+# Reference repositories
+refs/
+
+# Local / machine-specific config
+local.properties
+
+# Gradle & Kotlin build caches / outputs
+.gradle/
+.kotlin/
+build/
+*/build/
+
+# Explicitly preserve Gradle wrapper
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+
+# Rust build artifacts
+rust/onyx-proxy/target/
+
+# Build outputs, native binaries, logs, and keystores
+*.log
+*.apk
+*.aab
+*.so
+*.jks
+*.keystore
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# IDE files
+.idea/
+*.iml
+
+# Generated / agent / scratch files
+plan.json
+.system_generated/
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db

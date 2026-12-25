@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="car_hub_title">OnyxDrive Hub</string>
+    <string name="car_hub_media_listener_label">OnyxDrive Controle de Mídia</string>
+</resources>

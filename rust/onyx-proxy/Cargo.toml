@@ -1,0 +1,23 @@
+[package]
+name = "onyx_proxy"
+version = "0.1.0"
+edition = "2021"
+description = "OnyxDrive native Android Auto wireless MITM proxy core"
+publish = false
+
+[lib]
+name = "onyx_proxy"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = { version = "0.21", default-features = false }
+log = { version = "0.4", features = ["release_max_level_info"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "time", "macros", "sync"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"

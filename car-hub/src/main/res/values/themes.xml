@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OnyxDrive.CarHub" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/onyx_car_hub_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+
+    <color name="onyx_car_hub_bg">#FF0E1117</color>
+</resources>

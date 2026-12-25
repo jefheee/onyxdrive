@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onyx_proxy_channel_name">OnyxDrive Proxy</string>
+    <string name="onyx_proxy_notification_title">OnyxDrive Proxy</string>
+    <string name="onyx_proxy_status_starting">Iniciando proxy…</string>
+    <string name="onyx_proxy_status_idle">Proxy parado</string>
+    <string name="onyx_proxy_status_connecting">Conectando a %1$s…</string>
+    <string name="onyx_proxy_status_running">Ativo (%1$dx%2$d @ %3$d DPI)</string>
+    <string name="onyx_proxy_status_dhu">Conectado ao DHU (%1$s)</string>
+
+    <string name="onyx_hus_channel_name">Servidor Android Auto</string>
+    <string name="onyx_hus_down_title">Servidor da unidade principal parado</string>
+    <string name="onyx_hus_down_text">Toque para abrir o Android Auto e iniciar o servidor da unidade principal.</string>
+
+    <string name="onyx_watcher_channel_name">Conexão Android Auto</string>
+    <string name="onyx_watcher_notification_title">OnyxDrive</string>
+    <string name="onyx_watcher_notification_text">Monitorando projeção do Android Auto</string>
+
+    <string name="onyx_aa_starter_label">OnyxDrive — Automação e Toque no Espelhamento</string>
+    <string name="onyx_aa_starter_description">Inicia automaticamente o Servidor da Unidade Principal do Android Auto, encaminha toques da tela do carro durante o espelhamento, confirma a captura de tela quando necessário e desperta o brilho ao tocar no celular.</string>
+</resources>
