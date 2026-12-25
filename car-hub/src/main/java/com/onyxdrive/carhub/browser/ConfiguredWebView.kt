@@ -31,7 +31,7 @@ enum class UserAgentMode(
     MOBILE(
         displayName = "Mobile",
         shortLabel = "MOB",
-        userAgentString = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36",
+        userAgentString = WebViewThemeSync.CHROME_MOBILE_UA,
         useWideViewport = false
     ),
     DESKTOP(
@@ -64,6 +64,7 @@ data class BrowserCallbacks(
     val onAudioPermissionRequest: (PermissionRequest) -> Unit = { it.deny() },
     val onError: (Int, String?) -> Unit = { _, _ -> },
     val shouldInterceptRequest: ((WebView, WebResourceRequest) -> WebResourceResponse?)? = null,
+    val shouldOverrideUrl: ((WebView, Uri) -> Boolean)? = null,
     val onPageFinishedHook: ((WebView, String?) -> Unit)? = null
 )
 
@@ -73,11 +74,12 @@ fun configureWebView(
     callbacks: BrowserCallbacks = BrowserCallbacks(),
     userAgentMode: UserAgentMode = UserAgentMode.MOBILE,
     isNightMode: Boolean = true,
+    isYouTube: Boolean = false,
     speechBridge: SpeechRecognitionBridge? = null,
     textZoomPercent: Int = 100
 ) {
     with(webView) {
-        setBackgroundColor(if (isNightMode) Color.parseColor("#0E1117") else Color.WHITE)
+        setBackgroundColor(if (isNightMode) Color.parseColor("#07080A") else Color.parseColor("#EEF1F5"))
         isHorizontalScrollBarEnabled = false
         isVerticalScrollBarEnabled = true
         overScrollMode = View.OVER_SCROLL_NEVER
@@ -86,7 +88,7 @@ fun configureWebView(
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
-            javaScriptCanOpenWindowsAutomatically = true
+            javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
             setSupportZoom(true)
             builtInZoomControls = true
@@ -104,12 +106,8 @@ fun configureWebView(
         }
 
         applyUserAgentMode(userAgentMode, reloadPage = false)
-        applyDarkMode(isNightMode)
-
-        CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(this@with, true)
-        }
+        WebViewThemeSync.enablePersistentCookies(this)
+        WebViewThemeSync.applyTheme(this, isDark = isNightMode, isYouTube = isYouTube)
 
         if (speechBridge != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             runCatching {
@@ -140,7 +138,8 @@ fun configureWebView(
                 val uri: Uri = request.url ?: return false
                 val scheme = uri.scheme?.lowercase() ?: return false
                 // Allow standard web schemes in WebView, block external app-intent hijacking in car display
-                return scheme !in ALLOWED_WEB_SCHEMES
+                if (scheme !in ALLOWED_WEB_SCHEMES) return true
+                return callbacks.shouldOverrideUrl?.invoke(view, uri) ?: false
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -154,6 +153,7 @@ fun configureWebView(
                 super.onPageFinished(view, url)
                 callbacks.onLoadingChange(false)
                 view.evaluateJavascript(SpeechRecognitionBridge.POLYFILL_JS, null)
+                CookieManager.getInstance().flush()
                 callbacks.onPageFinishedHook?.invoke(view, url)
                 url?.let(callbacks.onUrlChange)
                 callbacks.onNavigationStateChange(view.canGoBack(), view.canGoForward())
@@ -250,16 +250,16 @@ fun WebView.applyUserAgentMode(mode: UserAgentMode, reloadPage: Boolean = true) 
                     UserAgentMetadata.BrandVersion.Builder()
                         .setBrand("Chromium")
                         .setMajorVersion("133")
-                        .setFullVersion("133.0.0.0")
+                        .setFullVersion("133.0.6943.137")
                         .build(),
                     UserAgentMetadata.BrandVersion.Builder()
                         .setBrand("Google Chrome")
                         .setMajorVersion("133")
-                        .setFullVersion("133.0.0.0")
+                        .setFullVersion("133.0.6943.137")
                         .build()
                 )
             )
-            .setFullVersion("133.0.0.0")
+            .setFullVersion("133.0.6943.137")
             .setPlatform(platform)
             .setPlatformVersion(if (isDesktop) "10.0.0" else "15.0.0")
             .setArchitecture(if (isDesktop) "x86" else "")
@@ -276,11 +276,8 @@ fun WebView.applyUserAgentMode(mode: UserAgentMode, reloadPage: Boolean = true) 
     }
 }
 
-fun WebView.applyDarkMode(isNightMode: Boolean) {
-    setBackgroundColor(if (isNightMode) Color.parseColor("#0E1117") else Color.WHITE)
-    if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-        runCatching { WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, isNightMode) }
-    }
+fun WebView.applyDarkMode(isNightMode: Boolean, isYouTube: Boolean = false) {
+    WebViewThemeSync.applyTheme(this, isDark = isNightMode, isYouTube = isYouTube)
 }
 
 fun WebView.releaseCompletely() {

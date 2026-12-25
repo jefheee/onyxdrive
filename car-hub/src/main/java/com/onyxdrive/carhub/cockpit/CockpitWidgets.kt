@@ -1,8 +1,7 @@
 package com.onyxdrive.carhub.cockpit
 
 import android.graphics.Bitmap
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,27 +19,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Thunderstorm
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Umbrella
 import androidx.compose.material.icons.rounded.WbCloudy
 import androidx.compose.material.icons.rounded.WbSunny
@@ -50,37 +48,46 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.onyxdrive.carhub.ExternalMediaState
-import com.onyxdrive.carhub.browser.BookmarkItem
+import com.onyxdrive.carhub.design.AdaptiveGeometry
 import com.onyxdrive.carhub.design.CarTouchButton
 import com.onyxdrive.carhub.design.DynamicPalette
 import com.onyxdrive.carhub.design.LocalCarGeometry
 import com.onyxdrive.carhub.design.LocalOnyxPalette
-import com.onyxdrive.carhub.design.WavyProgressBar
+import com.onyxdrive.carhub.design.OnyxProgressBar
+import com.onyxdrive.carhub.design.ThemeMode
 import com.onyxdrive.carhub.design.onyxGlassCard
 import com.onyxdrive.carhub.design.rememberDynamicAlbumAccent
+import com.onyxdrive.carhub.iptv.TvWebTab
 import com.onyxdrive.carhub.media.CarPlaybackState
+import com.onyxdrive.carhub.media.PlaybackSource
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -88,8 +95,37 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Unified Now Playing card merging OnyxDrive's internal [CarPlaybackState] (IPTV / YouTube Audio)
- * with external Android MediaSessions (Spotify, YouTube Music, etc.) via [ExternalMediaState].
+ * Persisted reference to the most recently played video or TV channel for 1-tap resume.
+ */
+data class LastMediaEntry(
+    val title: String,
+    val url: String,
+    val destination: CarDestination,
+    val tvWebTab: TvWebTab? = null,
+)
+
+/**
+ * Fixed 2x3 direct-access destination identifiers for the Cockpit home grid.
+ */
+enum class DirectAccessApp(
+    val title: String,
+    val destination: CarDestination,
+    val tvWebTab: TvWebTab? = null,
+    val webUrl: String? = null,
+) {
+    YOUTUBE("YouTube", CarDestination.YOUTUBE),
+    TV_ABERTA("TV Aberta", CarDestination.TV_WEB, TvWebTab.TV_ABERTA),
+    PLUTO_TV("Pluto TV", CarDestination.TV_WEB, TvWebTab.PLUTO_TV),
+    GLOBOPLAY("Globoplay", CarDestination.TV_WEB, TvWebTab.WEB_STREAMINGS, "https://globoplay.globo.com"),
+    NETFLIX("Netflix", CarDestination.TV_WEB, TvWebTab.WEB_STREAMINGS, "https://www.netflix.com"),
+    ESPELHAR("Espelhar", CarDestination.MIRROR),
+}
+
+/**
+ * Refined Chevrolet Onix Plus LTZ Now Playing card.
+ * Merges internal ExoPlayer streams (IPTV / YouTube Audio) and external Android MediaSessions
+ * (Spotify, YouTube Music, etc.) with crisp album/channel art, 1-line title/artist, thin OEM
+ * progress bar, and big 56.dp transport controls.
  */
 @Composable
 fun NowPlayingCard(
@@ -109,38 +145,45 @@ fun NowPlayingCard(
 
     val title: String
     val subtitle: String
-    val sourceBadge: String
+    val statusBadge: String?
+    val isLiveBadge: Boolean
     val isPlaying: Boolean
     val artwork: Bitmap?
     val isLiveStream: Boolean
 
     if (useInternal) {
-        title = internalPlayback.title.ifBlank { "OnyxDrive Mídia" }
-        subtitle = internalPlayback.subtitle.ifBlank {
-            if (internalPlayback.isAudioOnly) "Modo Áudio em 2º Plano" else "AO VIVO"
+        val isYouTubeAudio = internalPlayback.source == PlaybackSource.YOUTUBE_AUDIO || internalPlayback.isAudioOnly
+        title = internalPlayback.title.ifBlank {
+            if (isYouTubeAudio) "YouTube Áudio" else "TV Aberta"
         }
-        sourceBadge = if (internalPlayback.isAudioOnly) "ÁUDIO" else "AO VIVO"
+        subtitle = internalPlayback.subtitle.ifBlank {
+            if (isYouTubeAudio) "Modo Áudio em 2º plano" else "TV Aberta"
+        }
+        statusBadge = if (isYouTubeAudio) "YOUTUBE ÁUDIO" else "AO VIVO"
+        isLiveBadge = !isYouTubeAudio && internalPlayback.source == PlaybackSource.IPTV
         isPlaying = internalPlayback.isPlaying
         artwork = null
-        isLiveStream = true
+        isLiveStream = !isYouTubeAudio
     } else if (externalMedia != null) {
         title = externalMedia.title
         subtitle = listOf(externalMedia.artist, externalMedia.album)
             .filter { it.isNotBlank() }
             .joinToString(" · ")
             .ifBlank { externalMedia.appName }
-        sourceBadge = externalMedia.appName.uppercase(Locale.getDefault())
+        statusBadge = externalMedia.appName.uppercase(Locale.getDefault()).takeIf { it.isNotBlank() }
+        isLiveBadge = false
         isPlaying = externalMedia.isPlaying
         artwork = externalMedia.artwork
         isLiveStream = externalMedia.durationMs <= 0L
     } else {
-        title = "Nenhuma mídia ativa"
+        title = "Pronto para reproduzir"
         subtitle = if (notificationAccessEnabled) {
-            "Inicie Spotify, YouTube ou TV Aberta"
+            "Spotify, YouTube ou TV Aberta"
         } else {
-            "Ative Acesso a Notificações p/ Spotify"
+            "Escolha um app abaixo para iniciar"
         }
-        sourceBadge = "MÍDIA"
+        statusBadge = null
+        isLiveBadge = false
         isPlaying = false
         artwork = null
         isLiveStream = false
@@ -173,85 +216,95 @@ fun NowPlayingCard(
         else -> 0f
     }
 
-    val playCorner by animateDpAsState(
-        targetValue = if (isPlaying) 32.dp else 18.dp,
-        animationSpec = spring(dampingRatio = 0.72f),
-        label = "playCornerMorph",
-    )
-
     Column(
         modifier = modifier
             .onyxGlassCard(
                 palette = palette,
                 cornerRadius = geometry.cardCornerRadius,
-                accentTint = if (artwork != null || isPlaying) dynamicAccent else null,
+                accentTint = if (artwork != null && isPlaying) dynamicAccent else null,
             )
             .padding(geometry.cardPadding),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Header: Artwork + Track Metadata + Source Pill
+        // Artwork + 1-line title / 1-line artist + optional active source badge
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (geometry.isCompact) 12.dp else 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (geometry.isCompact) 12.dp else 14.dp),
         ) {
-            val coverSize = if (geometry.isCompact) 64.dp else 84.dp
+            val coverSize = if (geometry.isCompact) 56.dp else 68.dp
+            val coverShape = RoundedCornerShape(AdaptiveGeometry.DefaultButtonCornerRadius)
             Box(
                 modifier = Modifier
                     .size(coverSize)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(dynamicAccent.copy(alpha = 0.18f))
-                    .border(1.dp, palette.glassBorder, RoundedCornerShape(18.dp)),
+                    .clip(coverShape)
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.borderElevated, coverShape),
                 contentAlignment = Alignment.Center,
             ) {
                 if (artwork != null && !artwork.isRecycled) {
                     Image(
                         bitmap = artwork.asImageBitmap(),
-                        contentDescription = "Capa do álbum",
+                        contentDescription = "Capa da mídia",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
+                    val icon = when {
+                        useInternal && (internalPlayback.source == PlaybackSource.YOUTUBE_AUDIO || internalPlayback.isAudioOnly) -> Icons.Rounded.Headphones
+                        useInternal && internalPlayback.source == PlaybackSource.IPTV -> Icons.Rounded.LiveTv
+                        isPlaying -> Icons.Rounded.GraphicEq
+                        else -> Icons.Rounded.MusicNote
+                    }
                     Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+                        imageVector = icon,
                         contentDescription = null,
                         tint = dynamicAccent,
-                        modifier = Modifier.size(if (geometry.isCompact) 32.dp else 40.dp),
+                        modifier = Modifier.size(if (geometry.isCompact) 28.dp else 32.dp),
                     )
                 }
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(dynamicAccent.copy(alpha = 0.2f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = sourceBadge,
-                        color = dynamicAccent,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                if (!statusBadge.isNullOrBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (isLiveBadge) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.liveRed),
+                            )
+                        }
+                        Text(
+                            text = statusBadge,
+                            color = if (isLiveBadge) palette.danger else dynamicAccent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Text(
                     text = title,
                     color = palette.textPrimary,
-                    fontSize = if (geometry.isCompact) 17.sp else 21.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = if (geometry.isCompact) 16.sp else 19.sp,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
                     color = palette.textSecondary,
-                    fontSize = if (geometry.isCompact) 13.sp else 14.sp,
+                    fontSize = if (geometry.isCompact) 12.sp else 14.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -259,13 +312,16 @@ fun NowPlayingCard(
             }
         }
 
-        // Material You Expressive Wavy Progress Bar
-        Column(modifier = Modifier.fillMaxWidth()) {
-            WavyProgressBar(
+        // Thin OEM Progress Bar
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            OnyxProgressBar(
                 progress = progressFraction,
-                isPlaying = isPlaying,
-                activeColor = dynamicAccent,
-                trackColor = palette.textSecondary.copy(alpha = 0.25f),
+                activeColor = if (isLiveBadge && isPlaying) palette.liveRed else dynamicAccent,
+                trackColor = palette.borderElevated,
+                height = 4.dp,
             )
             if (!geometry.isCompact && !useInternal && externalMedia != null && externalMedia.durationMs > 0L) {
                 Row(
@@ -286,7 +342,7 @@ fun NowPlayingCard(
             }
         }
 
-        // Ergonomic 56dp-64dp Transport Controls
+        // Big Previous / Play-Pause / Next Controls (>= 56.dp targets)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -294,9 +350,11 @@ fun NowPlayingCard(
         ) {
             CarTouchButton(
                 onClick = onPrevious,
-                contentDescription = "Faixa anterior",
+                contentDescription = "Anterior",
                 containerColor = palette.surfaceElevated,
+                cornerRadius = AdaptiveGeometry.DefaultButtonCornerRadius,
                 minSize = geometry.minTouchTarget,
+                modifier = Modifier.weight(1f),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
@@ -310,9 +368,9 @@ fun NowPlayingCard(
                 onClick = onPlayPause,
                 contentDescription = if (isPlaying) "Pausar" else "Reproduzir",
                 containerColor = dynamicAccent,
-                cornerRadius = playCorner,
+                cornerRadius = AdaptiveGeometry.DefaultButtonCornerRadius,
                 minSize = geometry.minTouchTarget,
-                modifier = Modifier.width(if (geometry.isCompact) 84.dp else 104.dp),
+                modifier = Modifier.weight(1.35f),
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -324,9 +382,11 @@ fun NowPlayingCard(
 
             CarTouchButton(
                 onClick = onNext,
-                contentDescription = "Próxima faixa",
+                contentDescription = "Próxima",
                 containerColor = palette.surfaceElevated,
+                cornerRadius = AdaptiveGeometry.DefaultButtonCornerRadius,
                 minSize = geometry.minTouchTarget,
+                modifier = Modifier.weight(1f),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
@@ -340,187 +400,279 @@ fun NowPlayingCard(
 }
 
 /**
- * Minimalist GPS Speedometer + Compass + Trip Timer card inspired by LiteDash & Coolwalk.
+ * Fixed, zero-scroll 2x3 Direct Access Grid with dedicated crisp vector icons
+ * (`YouTube`, `TV Aberta`, `Pluto TV`, `Globoplay`, `Netflix`, `Espelhar`) and 100% readable labels.
  */
 @Composable
-fun SpeedometerCard(
-    telemetry: TelemetryState,
-    onResetTrip: () -> Unit,
+fun DirectAccessGrid(
+    onAppSelected: (DirectAccessApp) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalOnyxPalette.current
     val geometry = LocalCarGeometry.current
+    val tileGap = if (geometry.isCompact) 8.dp else 10.dp
 
-    val speedFraction = (telemetry.speedKmh / 160f).coerceIn(0f, 1f)
-    val speedColor = when {
-        telemetry.speedKmh >= 115 -> palette.danger
-        telemetry.speedKmh >= 85 -> palette.warning
-        else -> palette.accent
+    val topRow = remember {
+        listOf(DirectAccessApp.YOUTUBE, DirectAccessApp.TV_ABERTA, DirectAccessApp.PLUTO_TV)
     }
-    val trackArcColor = palette.textSecondary.copy(alpha = 0.18f)
+    val bottomRow = remember {
+        listOf(DirectAccessApp.GLOBOPLAY, DirectAccessApp.NETFLIX, DirectAccessApp.ESPELHAR)
+    }
 
     Column(
         modifier = modifier
             .onyxGlassCard(palette = palette, cornerRadius = geometry.cardCornerRadius)
             .padding(geometry.cardPadding),
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(tileGap),
     ) {
-        // Top header: Compass + GPS indicator
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(tileGap),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(palette.surfaceElevated)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Explore,
-                    contentDescription = "Bússola",
-                    tint = palette.accent,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = "${telemetry.cardinalDirection} · ${telemetry.bearingDegrees.roundToInt()}°",
-                    color = palette.textPrimary,
-                    style = TextStyle(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (telemetry.hasGpsFix) palette.good.copy(alpha = 0.18f)
-                        else palette.surfaceElevated
-                    )
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = if (telemetry.hasGpsFix) "GPS OK" else "GPS",
-                    color = if (telemetry.hasGpsFix) palette.good else palette.textSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.ExtraBold,
+            topRow.forEach { app ->
+                DirectAccessTile(
+                    app = app,
+                    onClick = { onAppSelected(app) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
             }
         }
 
-        // Center Speed Gauge Arc + Tabular Speed Numerals
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .drawWithCache {
-                    val strokePx = if (geometry.isCompact) 10.dp.toPx() else 13.dp.toPx()
-                    val diameter = minOf(size.width * 0.78f, size.height * 1.15f)
-                    val topLeft = Offset(
-                        x = (size.width - diameter) / 2f,
-                        y = (size.height - diameter * 0.72f) / 2f,
-                    )
-                    val arcSize = Size(diameter, diameter)
-                    onDrawBehind {
-                        drawArc(
-                            color = trackArcColor,
-                            startAngle = 150f,
-                            sweepAngle = 240f,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                        )
-                        if (speedFraction > 0.005f) {
-                            drawArc(
-                                brush = Brush.horizontalGradient(listOf(palette.good, speedColor)),
-                                startAngle = 150f,
-                                sweepAngle = 240f * speedFraction,
-                                useCenter = false,
-                                topLeft = topLeft,
-                                size = arcSize,
-                                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                            )
-                        }
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = telemetry.speedKmh.toString(),
-                    color = palette.textPrimary,
-                    style = TextStyle(
-                        fontSize = if (geometry.isCompact) 42.sp else 56.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    maxLines = 1,
-                )
-                Text(
-                    text = "km/h",
-                    color = palette.textSecondary,
-                    fontSize = if (geometry.isCompact) 12.sp else 14.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-
-        // Bottom Trip Timer & Distance (tap to reset)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(palette.surfaceElevated)
-                .clickable(role = Role.Button, onClick = onResetTrip)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(tileGap),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Timer,
-                    contentDescription = "Tempo de viagem",
-                    tint = palette.accent,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = formatTripDuration(telemetry.tripDurationSeconds),
-                    color = palette.textPrimary,
-                    style = TextStyle(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                    ),
+            bottomRow.forEach { app ->
+                DirectAccessTile(
+                    app = app,
+                    onClick = { onAppSelected(app) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DirectAccessTile(
+    app: DirectAccessApp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOnyxPalette.current
+    val geometry = LocalCarGeometry.current
+    val shape = RoundedCornerShape(AdaptiveGeometry.DefaultButtonCornerRadius)
+
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = geometry.minTouchTarget, minHeight = geometry.minTouchTarget)
+            .clip(shape)
+            .background(palette.surfaceElevated, shape)
+            .border(1.dp, palette.borderElevated, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = app.title }
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (geometry.isCompact) 5.dp else 7.dp, Alignment.CenterVertically),
+        ) {
+            DirectAccessVectorBadge(
+                app = app,
+                sizeDp = if (geometry.isCompact) 34 else 40,
+            )
             Text(
-                text = String.format(Locale.getDefault(), "%.1f km", telemetry.tripDistanceKm),
-                color = palette.textSecondary,
-                style = TextStyle(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum",
-                ),
+                text = app.title,
+                color = palette.textPrimary,
+                fontSize = if (geometry.isCompact) 12.sp else 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
 }
 
 /**
- * Open-Meteo real-time local weather card with offline cache fallback and rain forecast pill.
+ * Dedicated crisp vector icon badges for each Direct Access destination (NO generic letter circles).
  */
 @Composable
-fun WeatherCard(
+private fun DirectAccessVectorBadge(
+    app: DirectAccessApp,
+    sizeDp: Int,
+) {
+    val shape = RoundedCornerShape(11.dp)
+    Box(
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .clip(shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            when (app) {
+                DirectAccessApp.YOUTUBE -> {
+                    drawRoundRect(
+                        color = Color(0xFFDC2626),
+                        cornerRadius = CornerRadius(w * 0.26f, h * 0.26f),
+                    )
+                    // Play triangle
+                    val tri = Path().apply {
+                        moveTo(w * 0.40f, h * 0.30f)
+                        lineTo(w * 0.72f, h * 0.50f)
+                        lineTo(w * 0.40f, h * 0.70f)
+                        close()
+                    }
+                    drawPath(tri, Color.White)
+                }
+
+                DirectAccessApp.TV_ABERTA -> {
+                    drawRoundRect(
+                        brush = Brush.linearGradient(listOf(Color(0xFF0D9488), Color(0xFF0F766E))),
+                        cornerRadius = CornerRadius(w * 0.26f, h * 0.26f),
+                    )
+                    val stroke = Stroke(width = w * 0.07f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    // Antenna lines
+                    drawLine(Color.White, Offset(w * 0.36f, h * 0.22f), Offset(w * 0.50f, h * 0.35f), w * 0.065f, StrokeCap.Round)
+                    drawLine(Color.White, Offset(w * 0.64f, h * 0.22f), Offset(w * 0.50f, h * 0.35f), w * 0.065f, StrokeCap.Round)
+                    // TV screen frame
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(w * 0.22f, h * 0.36f),
+                        size = Size(w * 0.56f, h * 0.40f),
+                        cornerRadius = CornerRadius(w * 0.08f, h * 0.08f),
+                        style = stroke,
+                    )
+                    // Live broadcast dot
+                    drawCircle(Color(0xFFEF4444), radius = w * 0.065f, center = Offset(w * 0.65f, h * 0.49f))
+                }
+
+                DirectAccessApp.PLUTO_TV -> {
+                    drawRoundRect(
+                        brush = Brush.linearGradient(listOf(Color(0xFF1D1E2C), Color(0xFF2B2D42))),
+                        cornerRadius = CornerRadius(w * 0.26f, h * 0.26f),
+                    )
+                    // Multi-color Pluto orbital rings + play core
+                    drawCircle(
+                        color = Color(0xFFFACC15),
+                        radius = w * 0.31f,
+                        center = Offset(w * 0.50f, h * 0.50f),
+                        style = Stroke(width = w * 0.075f),
+                    )
+                    drawCircle(
+                        color = Color(0xFF38BDF8),
+                        radius = w * 0.19f,
+                        center = Offset(w * 0.50f, h * 0.50f),
+                        style = Stroke(width = w * 0.065f),
+                    )
+                    drawCircle(
+                        color = Color(0xFFEF4444),
+                        radius = w * 0.075f,
+                        center = Offset(w * 0.50f, h * 0.50f),
+                    )
+                }
+
+                DirectAccessApp.GLOBOPLAY -> {
+                    drawRoundRect(
+                        brush = Brush.linearGradient(listOf(Color(0xFFFB5607), Color(0xFFEF233C))),
+                        cornerRadius = CornerRadius(w * 0.26f, h * 0.26f),
+                    )
+                    // Outer broadcast ring + crisp play triangle
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.92f),
+                        radius = w * 0.31f,
+                        center = Offset(w * 0.50f, h * 0.50f),
+                        style = Stroke(width = w * 0.065f),
+                    )
+                    val play = Path().apply {
+                        moveTo(w * 0.43f, h * 0.35f)
+                        lineTo(w * 0.66f, h * 0.50f)
+                        lineTo(w * 0.43f, h * 0.65f)
+                        close()
+                    }
+                    drawPath(play, Color.White)
+                }
+
+                DirectAccessApp.NETFLIX -> {
+                    drawRoundRect(
+                        color = Color(0xFF141414),
+                        cornerRadius = CornerRadius(w * 0.26f, h * 0.26f),
+                    )
+                    // Stylized 3-segment crimson ribbon vector
+                    val leftBar = Path().apply {
+                        moveTo(w * 0.29f, h * 0.22f)
+                        lineTo(w * 0.41f, h * 0.22f)
+                        lineTo(w * 0.41f, h * 0.78f)
+                        lineTo(w * 0.29f, h * 0.78f)
+                        close()
+                    }
+                    val rightBar = Path().apply {
+                        moveTo(w * 0.59f, h * 0.22f)
+                        lineTo(w * 0.71f, h * 0.22f)
+                        lineTo(w * 0.71f, h * 0.78f)
+                        lineTo(w * 0.59f, h * 0.78f)
+                        close()
+                    }
+                    val diagRibbon = Path().apply {
+                        moveTo(w * 0.29f, h * 0.22f)
+                        lineTo(w * 0.42f, h * 0.22f)
+                        lineTo(w * 0.71f, h * 0.78f)
+                        lineTo(w * 0.58f, h * 0.78f)
+                        close()
+                    }
+                    drawPath(leftBar, Color(0xFFB91C1C))
+                    drawPath(rightBar, Color(0xFFB91C1C))
+                    drawPath(diagRibbon, Color(0xFFE50914))
+                }
+
+                DirectAccessApp.ESPELHAR -> {
+                    drawRoundRect(
+                        brush = Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF2196F3))),
+                        cornerRadius = CornerRadius(w * 0.26f, h * 0.26f),
+                    )
+                    val stroke = Stroke(width = w * 0.068f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    // Display outline
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(w * 0.20f, h * 0.25f),
+                        size = Size(w * 0.60f, h * 0.42f),
+                        cornerRadius = CornerRadius(w * 0.08f, h * 0.08f),
+                        style = stroke,
+                    )
+                    // Cast / mirror wave arcs
+                    drawArc(
+                        color = Color.White,
+                        startAngle = 270f,
+                        sweepAngle = 90f,
+                        useCenter = false,
+                        topLeft = Offset(w * 0.14f, h * 0.56f),
+                        size = Size(w * 0.34f, h * 0.34f),
+                        style = Stroke(width = w * 0.065f, cap = StrokeCap.Round),
+                    )
+                    drawCircle(Color.White, radius = w * 0.055f, center = Offset(w * 0.26f, h * 0.74f))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Right-column top card: Large temperature, PT-BR condition, Max/Min, Rain %, City name,
+ * and clean live clock/date. Zero third-party "Open-Meteo" branding.
+ */
+@Composable
+fun WeatherClockCard(
     weatherState: WeatherUiState,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -529,6 +681,19 @@ fun WeatherCard(
     val geometry = LocalCarGeometry.current
     val snapshot = weatherState.snapshot
 
+    var dateLabel by remember { mutableStateOf(formatDatePtBr()) }
+    var clockLabel by remember { mutableStateOf(formatClockPtBr()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockLabel = formatClockPtBr()
+            dateLabel = formatDatePtBr()
+            val nowMs = System.currentTimeMillis()
+            val delayToNextMinute = (60_000L - (nowMs % 60_000L)).coerceAtLeast(1_000L)
+            delay(delayToNextMinute)
+        }
+    }
+
     Column(
         modifier = modifier
             .onyxGlassCard(palette = palette, cornerRadius = geometry.cardCornerRadius)
@@ -536,7 +701,61 @@ fun WeatherCard(
             .padding(geometry.cardPadding),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
+        // Header: City name + Live Clock / Date
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LocationOn,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = snapshot?.cityName?.takeIf { it.isNotBlank() } ?: "Clima local",
+                    color = palette.textSecondary,
+                    fontSize = if (geometry.isCompact) 11.sp else 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = dateLabel,
+                    color = palette.textSecondary,
+                    fontSize = if (geometry.isCompact) 11.sp else 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = clockLabel,
+                    color = palette.textPrimary,
+                    style = TextStyle(
+                        fontSize = if (geometry.isCompact) 13.sp else 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+
         if (snapshot != null) {
+            // Middle: Large Temp + Weather Icon + PT-BR Condition
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -549,302 +768,305 @@ fun WeatherCard(
                     Icon(
                         imageVector = weatherIconForCode(snapshot.weatherCode),
                         contentDescription = snapshot.conditionLabelPtBr(),
-                        tint = weatherTintForCode(snapshot.weatherCode, palette.accent, palette.warning),
-                        modifier = Modifier.size(if (geometry.isCompact) 32.dp else 40.dp),
+                        tint = weatherTintForCode(snapshot.weatherCode, palette.accentHighlight, palette.warning),
+                        modifier = Modifier.size(if (geometry.isCompact) 34.dp else 40.dp),
                     )
                     Text(
                         text = "${snapshot.tempC.roundToInt()}°",
                         color = palette.textPrimary,
                         style = TextStyle(
-                            fontSize = if (geometry.isCompact) 30.sp else 38.sp,
+                            fontSize = if (geometry.isCompact) 34.sp else 42.sp,
                             fontWeight = FontWeight.ExtraBold,
                             fontFeatureSettings = "tnum",
                         ),
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
 
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = snapshot.conditionLabelPtBr(),
-                        color = palette.textPrimary,
-                        fontSize = if (geometry.isCompact) 13.sp else 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "Máx ${snapshot.highC.roundToInt()}° · Mín ${snapshot.lowC.roundToInt()}°",
-                        color = palette.textSecondary,
-                        style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
-                    )
-                }
+                Text(
+                    text = snapshot.conditionLabelPtBr(),
+                    color = palette.textPrimary,
+                    fontSize = if (geometry.isCompact) 12.sp else 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.End,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                )
             }
 
+            // Bottom: Max/Min + Rain %
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Text(
+                    text = "Máx ${snapshot.highC.roundToInt()}° · Mín ${snapshot.lowC.roundToInt()}°",
+                    color = palette.textSecondary,
+                    style = TextStyle(
+                        fontSize = if (geometry.isCompact) 12.sp else 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.surfaceElevated)
+                        .border(1.dp, palette.borderElevated, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Air,
-                        contentDescription = "Vento",
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(15.dp),
+                        imageVector = Icons.Rounded.Umbrella,
+                        contentDescription = "Chance de chuva",
+                        tint = palette.accent,
+                        modifier = Modifier.size(13.dp),
                     )
                     Text(
-                        text = "${snapshot.windKmh.roundToInt()} km/h",
-                        color = palette.textSecondary,
-                        style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
-                    )
-                }
-
-                val rainStart = snapshot.rainFromMs
-                if (rainStart != null) {
-                    val hourLabel = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(rainStart))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(palette.accent.copy(alpha = 0.16f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Umbrella,
-                            contentDescription = "Previsão de chuva",
-                            tint = palette.accent,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = "Chuva ~$hourLabel",
-                            color = palette.accent,
-                            fontSize = 11.sp,
+                        text = "${snapshot.rainProbabilityPercent}%",
+                        color = palette.textPrimary,
+                        style = TextStyle(
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                        )
-                    }
-                } else {
-                    Text(
-                        text = weatherState.errorMessage ?: if (snapshot.isFromCache) "Cache local" else "Open-Meteo",
-                        color = palette.textSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
         } else {
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Clima Local",
+                        text = if (weatherState.isLoading) "Atualizando clima…" else "Toque para atualizar",
                         color = palette.textPrimary,
-                        fontSize = 16.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    val detail = weatherState.errorMessage ?: "Previsão local em tempo real"
                     Text(
-                        text = weatherState.errorMessage
-                            ?: if (weatherState.isLoading) "Atualizando Open-Meteo…" else "Toque para atualizar",
+                        text = detail,
                         color = palette.textSecondary,
                         fontSize = 12.sp,
-                        maxLines = 2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "Atualizar clima",
                     tint = palette.accent,
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }
     }
 }
 
-data class CockpitShortcut(
-    val id: String,
-    val title: String,
-    val badge: String,
-    val accentColor: Color,
-    val icon: ImageVector? = null,
-    val url: String? = null,
-    val destination: CarDestination = CarDestination.BROWSER,
-)
-
 /**
- * Quick Shortcuts Grid combining core automotive entertainment apps (YouTube, TV Aberta,
- * Netflix, Globoplay, Prime Video, Twitch) with user-saved [BookmarkItem] entries.
+ * Right-column bottom card: Quick Access & Travel Mode.
+ * - 1-tap "Continuar último canal/vídeo" resume button.
+ * - 3 compact pill toggles: Modo Áudio, Economia de Dados, and Tema (Android Auto synced by default).
  */
 @Composable
-fun QuickShortcutsGrid(
-    bookmarks: List<BookmarkItem>,
-    onShortcutSelected: (CockpitShortcut) -> Unit,
+fun QuickAccessTravelCard(
+    lastMedia: LastMediaEntry?,
+    isAudioOnly: Boolean,
+    isDataSaverEnabled: Boolean,
+    themeMode: ThemeMode,
+    onContinueLastMedia: () -> Unit,
+    onToggleAudioOnly: () -> Unit,
+    onToggleDataSaver: () -> Unit,
+    onCycleThemeMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalOnyxPalette.current
     val geometry = LocalCarGeometry.current
 
-    val shortcuts = remember(bookmarks) {
-        buildShortcutsList(bookmarks)
-    }
-
     Column(
         modifier = modifier
             .onyxGlassCard(palette = palette, cornerRadius = geometry.cardCornerRadius)
             .padding(geometry.cardPadding),
-        verticalArrangement = Arrangement.spacedBy(if (geometry.isCompact) 8.dp else 12.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = "Atalhos Rápidos",
-            color = palette.textSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.6.sp,
-        )
-
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(if (geometry.isCompact) 8.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (geometry.isCompact) 8.dp else 12.dp),
+        // Subtle header with Chevy Gold LTZ micro-accent
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(shortcuts, key = { it.id }) { item ->
-                ShortcutTile(
-                    shortcut = item,
-                    onClick = { onShortcutSelected(item) },
+            Box(
+                modifier = Modifier
+                    .width(12.dp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(palette.chevyGold),
+            )
+            Text(
+                text = "MODO VIAGEM",
+                color = palette.textSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+
+        // 1-tap Continue Last Channel / Video button
+        val continueShape = RoundedCornerShape(AdaptiveGeometry.DefaultButtonCornerRadius)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = geometry.minTouchTarget)
+                .clip(continueShape)
+                .background(palette.accentContainer, continueShape)
+                .border(1.dp, palette.accent.copy(alpha = 0.65f), continueShape)
+                .clickable(role = Role.Button, onClick = onContinueLastMedia)
+                .semantics { contentDescription = "Continuar último canal ou vídeo" }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = palette.onAccent,
+                    modifier = Modifier.size(22.dp),
                 )
             }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = "Continuar",
+                    color = if (palette.isNight) palette.accentHighlight else palette.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = lastMedia?.title?.takeIf { it.isNotBlank() } ?: "Último canal ou vídeo",
+                    color = palette.textPrimary,
+                    fontSize = if (geometry.isCompact) 13.sp else 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // 3 Compact Pill Toggles: Modo Áudio, Economia de Dados, Tema
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TravelTogglePill(
+                icon = Icons.Rounded.Headphones,
+                label = "Modo\nÁudio",
+                active = isAudioOnly,
+                contentDescription = "Alternar Modo Áudio",
+                onClick = onToggleAudioOnly,
+                modifier = Modifier.weight(1f),
+            )
+            TravelTogglePill(
+                icon = Icons.Rounded.DataSaverOn,
+                label = "Economia\nDados",
+                active = isDataSaverEnabled,
+                contentDescription = "Alternar Economia de Dados",
+                onClick = onToggleDataSaver,
+                modifier = Modifier.weight(1f),
+            )
+            TravelTogglePill(
+                icon = when (themeMode) {
+                    ThemeMode.AUTO -> Icons.Rounded.BrightnessAuto
+                    ThemeMode.DAY -> Icons.Rounded.LightMode
+                    ThemeMode.NIGHT -> Icons.Rounded.DarkMode
+                },
+                label = "Tema\n${themeMode.label}",
+                active = themeMode != ThemeMode.AUTO,
+                contentDescription = "Alternar Tema (${themeMode.label})",
+                onClick = onCycleThemeMode,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
 
 @Composable
-private fun ShortcutTile(
-    shortcut: CockpitShortcut,
+private fun TravelTogglePill(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    contentDescription: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = LocalOnyxPalette.current
     val geometry = LocalCarGeometry.current
-    val shape = RoundedCornerShape(18.dp)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = geometry.minTouchTarget)
-            .clip(shape)
-            .background(palette.surfaceElevated)
-            .border(1.dp, palette.glassBorder, shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (geometry.isCompact) 8.dp else 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (geometry.isCompact) 8.dp else 10.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(if (geometry.isCompact) 34.dp else 40.dp)
-                .clip(CircleShape)
-                .background(shortcut.accentColor),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (shortcut.icon != null) {
-                Icon(
-                    imageVector = shortcut.icon,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-            } else {
-                Text(
-                    text = shortcut.badge.take(2).uppercase(Locale.getDefault()),
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Black,
-                )
-            }
-        }
-
-        Text(
-            text = shortcut.title,
-            color = palette.textPrimary,
-            fontSize = if (geometry.isCompact) 12.sp else 14.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    val shape = RoundedCornerShape(AdaptiveGeometry.DefaultButtonCornerRadius)
+    val bgColor = if (active) palette.accentContainer else palette.surfaceElevated
+    val borderColor = if (active) palette.accent else palette.borderElevated
+    val iconColor = if (active) {
+        if (palette.isNight) palette.accentHighlight else palette.accent
+    } else {
+        palette.textSecondary
     }
-}
 
-private fun buildShortcutsList(bookmarks: List<BookmarkItem>): List<CockpitShortcut> {
-    val base = mutableListOf(
-        CockpitShortcut(
-            id = "builtin_youtube",
-            title = "YouTube",
-            badge = "YT",
-            accentColor = Color(0xFFFF1F3D),
-            icon = Icons.Rounded.PlayCircle,
-            destination = CarDestination.YOUTUBE,
-        ),
-        CockpitShortcut(
-            id = "builtin_iptv",
-            title = "TV Aberta",
-            badge = "TV",
-            accentColor = Color(0xFF00A87E),
-            icon = Icons.Rounded.LiveTv,
-            destination = CarDestination.IPTV,
-        ),
-        CockpitShortcut(
-            id = "builtin_netflix",
-            title = "Netflix",
-            badge = "N",
-            accentColor = Color(0xFFE50914),
-            url = "https://www.netflix.com",
-        ),
-        CockpitShortcut(
-            id = "builtin_globoplay",
-            title = "Globoplay",
-            badge = "GP",
-            accentColor = Color(0xFFFF4D29),
-            url = "https://globoplay.globo.com",
-        ),
-        CockpitShortcut(
-            id = "builtin_prime",
-            title = "Prime Video",
-            badge = "PV",
-            accentColor = Color(0xFF00A8E1),
-            url = "https://www.primevideo.com",
-        ),
-        CockpitShortcut(
-            id = "builtin_twitch",
-            title = "Twitch",
-            badge = "TW",
-            accentColor = Color(0xFF9146FF),
-            url = "https://m.twitch.tv",
-        ),
-    )
-
-    val existingTitles = base.map { it.title.lowercase(Locale.getDefault()) }.toMutableSet()
-    bookmarks.forEach { bm ->
-        val normalized = bm.title.trim().lowercase(Locale.getDefault())
-        if (normalized.isNotBlank() && existingTitles.add(normalized)) {
-            base.add(
-                CockpitShortcut(
-                    id = "bm_${bm.id}",
-                    title = bm.title,
-                    badge = bm.iconLabel.ifBlank { bm.title.take(2) },
-                    accentColor = Color(bm.accentColorHex),
-                    url = bm.url,
-                    destination = CarDestination.BROWSER,
-                )
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = geometry.minTouchTarget, minHeight = geometry.minTouchTarget)
+            .clip(shape)
+            .background(bgColor, shape)
+            .border(width = if (active) 1.5.dp else 1.dp, color = borderColor, shape = shape)
+            .clickable(role = Role.Switch, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                color = palette.textPrimary,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
             )
         }
     }
-    return base
 }
 
 private fun weatherIconForCode(code: Int): ImageVector = when (code) {
@@ -869,3 +1091,11 @@ private fun formatMediaTime(ms: Long): String {
     val sec = totalSec % 60L
     return String.format(Locale.US, "%d:%02d", min, sec)
 }
+
+private fun formatClockPtBr(): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+
+private fun formatDatePtBr(): String =
+    SimpleDateFormat("EEE, dd MMM", Locale("pt", "BR"))
+        .format(Date())
+        .replace(".", "")

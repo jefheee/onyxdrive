@@ -41,52 +41,89 @@ import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
 
-val OnyxCardShape = RoundedCornerShape(24.dp)
+val OnyxCardShape = RoundedCornerShape(20.dp)
+val OnyxButtonShape = RoundedCornerShape(14.dp)
 
 /**
- * Coolwalk + CarPlay frosted card surface with 24dp rounding, directional top specular rim,
- * subtle gradient sheen, and optional dynamic album-art tinting.
- * Zero expensive GPU RenderEffect blur so projection stays locked at 60 fps.
+ * Chevrolet Onix Plus LTZ OEM card surface with unified 20.dp rounding, crisp 1.dp metallic border
+ * (`#222730` Black Piano Night / `#D6DCE5` Satin White Day), subtle top sheen, and zero GPU blur.
  */
 fun Modifier.onyxGlassCard(
     palette: OnyxPalette,
     cornerRadius: Dp = AdaptiveGeometry.DefaultCardCornerRadius,
     accentTint: Color? = null,
+    elevated: Boolean = false,
 ): Modifier {
     val shape = RoundedCornerShape(cornerRadius)
-    val baseFill = accentTint?.let { palette.albumTintedSurface(it) } ?: palette.surface
-    val topFill = if (palette.isNight) {
-        lerp(baseFill, Color.White, 0.045f)
-    } else {
-        lerp(baseFill, Color.White, 0.35f)
+    val baseFill = when {
+        accentTint != null -> palette.albumTintedSurface(accentTint)
+        elevated -> palette.surfaceElevated
+        else -> palette.surface
     }
+    val topFill = if (palette.isNight) {
+        lerp(baseFill, Color.White, 0.025f)
+    } else {
+        baseFill
+    }
+    val borderColor = if (elevated) palette.borderElevated else palette.glassBorder
     return this
         .clip(shape)
         .drawWithCache {
             val radiusPx = cornerRadius.toPx()
+            val strokePx = 1.dp.toPx()
+            val inset = strokePx / 2f
             val fillBrush = Brush.verticalGradient(listOf(topFill, baseFill))
-            val rimBrush = Brush.verticalGradient(
-                listOf(palette.glassTopHighlight, palette.glassBorder, palette.glassBorder.copy(alpha = 0.08f))
-            )
             onDrawBehind {
                 drawRoundRect(
                     brush = fillBrush,
                     cornerRadius = CornerRadius(radiusPx, radiusPx),
                 )
                 drawRoundRect(
-                    brush = rimBrush,
+                    color = borderColor,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - strokePx, size.height - strokePx),
                     cornerRadius = CornerRadius(radiusPx, radiusPx),
-                    style = Stroke(width = 1.25.dp.toPx()),
+                    style = Stroke(width = strokePx),
                 )
             }
         }
 }
 
 /**
- * Material You Expressive wavy progress indicator for the unified Now Playing card.
- * Throttles phase steps to ~6 fps (`delay(167L)`, per `refs/BetterAuto/MusicWidget.kt`) when
- * playing so wireless Android Auto H.264 streams remain smooth without redundant frame churn;
- * flattens cleanly when paused.
+ * Clean thin OEM linear progress indicator for the Cockpit Now Playing card.
+ */
+@Composable
+fun OnyxProgressBar(
+    progress: Float,
+    activeColor: Color,
+    trackColor: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 4.dp,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height),
+    ) {
+        val radius = size.height / 2f
+        drawRoundRect(
+            color = trackColor,
+            cornerRadius = CornerRadius(radius, radius),
+        )
+        val fillWidth = (size.width * clamped).coerceAtLeast(if (clamped > 0f) size.height else 0f)
+        if (fillWidth > 0f) {
+            drawRoundRect(
+                color = activeColor,
+                size = Size(fillWidth, size.height),
+                cornerRadius = CornerRadius(radius, radius),
+            )
+        }
+    }
+}
+
+/**
+ * Expressive wavy progress bar kept for optional media consumers; throttles phase to ~6 fps.
  */
 @Composable
 fun WavyProgressBar(
@@ -111,13 +148,12 @@ fun WavyProgressBar(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(16.dp)
+            .height(14.dp)
     ) {
         val midY = size.height / 2f
         val strokePx = strokeWidth.toPx()
         val activeEndX = size.width * clamped
 
-        // Unplayed straight track
         if (activeEndX < size.width) {
             drawLine(
                 color = trackColor,
@@ -128,9 +164,8 @@ fun WavyProgressBar(
             )
         }
 
-        // Played wavy segment
         if (activeEndX > 1f) {
-            val amplitude = if (isPlaying) 3.dp.toPx() else 0f
+            val amplitude = if (isPlaying) 2.5.dp.toPx() else 0f
             val wavelengthPx = 22.dp.toPx()
             val path = Path()
             val stepPx = 3f
@@ -160,20 +195,12 @@ fun WavyProgressBar(
                     join = StrokeJoin.Round,
                 ),
             )
-
-            // Expressive pill thumb
-            drawRoundRect(
-                color = activeColor,
-                topLeft = Offset((activeEndX - 3.dp.toPx()).coerceAtLeast(0f), midY - 6.dp.toPx()),
-                size = Size(6.dp.toPx(), 12.dp.toPx()),
-                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-            )
         }
     }
 }
 
 /**
- * Ergonomic automotive touch/rotary button enforcing the 56dp-64dp minimum touch target size.
+ * Ergonomic automotive touch/rotary button enforcing 56.dp minimum touch target size and 14.dp radius.
  */
 @Composable
 fun CarTouchButton(
@@ -181,7 +208,7 @@ fun CarTouchButton(
     contentDescription: String,
     modifier: Modifier = Modifier,
     containerColor: Color = LocalOnyxPalette.current.surfaceElevated,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = AdaptiveGeometry.DefaultButtonCornerRadius,
     minSize: Dp = LocalCarGeometry.current.minTouchTarget,
     selected: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
@@ -191,9 +218,9 @@ fun CarTouchButton(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val shape = RoundedCornerShape(cornerRadius)
     val borderColor = when {
-        isFocused -> palette.accent
-        selected -> palette.accent.copy(alpha = 0.7f)
-        else -> palette.glassBorder
+        isFocused -> palette.accentHighlight
+        selected -> palette.accent
+        else -> palette.borderElevated
     }
 
     Box(
@@ -201,7 +228,7 @@ fun CarTouchButton(
             .defaultMinSize(minWidth = minSize, minHeight = minSize)
             .clip(shape)
             .background(containerColor, shape)
-            .border(width = if (isFocused || selected) 2.dp else 1.dp, color = borderColor, shape = shape)
+            .border(width = if (isFocused || selected) 1.5.dp else 1.dp, color = borderColor, shape = shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

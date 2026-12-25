@@ -13,10 +13,9 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlin.math.roundToInt
 
 /**
- * Live GPS driving telemetry for the minimalist cockpit speedometer, compass, and trip timer.
+ * Coarse location snapshot used exclusively to keep local weather fresh without waking GPS hardware.
  */
 data class TelemetryState(
     val speedKmh: Int = 0,
@@ -55,6 +54,12 @@ fun formatTripDuration(totalSeconds: Long): String {
     }
 }
 
+/**
+ * Battery-friendly coarse location tracker for local weather only.
+ * Never activates continuous high-frequency GPS (`GPS_PROVIDER` 1-second polling removed);
+ * reads passive/coarse last-known coordinates and registers at most a 15-minute / 5 km
+ * coarse network/passive listener.
+ */
 class TelemetryTracker(context: Context) {
     private val appContext = context.applicationContext
     private val locationManager = appContext.getSystemService(LocationManager::class.java)
@@ -62,12 +67,11 @@ class TelemetryTracker(context: Context) {
     private val _state = MutableStateFlow(TelemetryState())
     val state: StateFlow<TelemetryState> = _state.asStateFlow()
 
-    private var lastLocation: Location? = null
     private var isTracking = false
 
-    private val listener = object : LocationListener {
+    private val coarseListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            handleLocation(location)
+            publishCoarseLocation(location)
         }
 
         @Deprecated("Deprecated in Android API 29")
@@ -83,20 +87,23 @@ class TelemetryTracker(context: Context) {
         isTracking = true
 
         runCatching {
-            manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { loc ->
-                _state.value = _state.value.copy(
-                    latitude = loc.latitude,
-                    longitude = loc.longitude,
-                    bearingDegrees = if (loc.hasBearing()) loc.bearing else _state.value.bearingDegrees,
-                    cardinalDirection = if (loc.hasBearing()) bearingToCardinal(loc.bearing) else _state.value.cardinalDirection,
-                )
+            val cached = readBestCoarseLastKnown(manager)
+            if (cached != null) {
+                publishCoarseLocation(cached)
             }
-            if (manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+
+            // Coarse 15-min / >5 km updates ONLY for weather (never continuous GPS_PROVIDER).
+            val passiveProvider = when {
+                manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+                manager.isProviderEnabled(LocationManager.PASSIVE_PROVIDER) -> LocationManager.PASSIVE_PROVIDER
+                else -> null
+            }
+            if (passiveProvider != null) {
                 manager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    1_000L,
-                    1f,
-                    listener,
+                    passiveProvider,
+                    COARSE_INTERVAL_MS,
+                    COARSE_MIN_DISTANCE_METERS,
+                    coarseListener,
                     Looper.getMainLooper(),
                 )
             }
@@ -106,50 +113,38 @@ class TelemetryTracker(context: Context) {
     fun stop() {
         if (!isTracking) return
         isTracking = false
-        runCatching { locationManager?.removeUpdates(listener) }
+        runCatching { locationManager?.removeUpdates(coarseListener) }
     }
 
-    fun tickTripSecond() {
-        _state.value = _state.value.copy(tripDurationSeconds = _state.value.tripDurationSeconds + 1L)
-    }
+    fun tickTripSecond() = Unit
 
     fun resetTrip() {
-        lastLocation = null
         _state.value = _state.value.copy(
             tripDurationSeconds = 0L,
             tripDistanceKm = 0.0,
-            maxSpeedKmh = _state.value.speedKmh,
+            maxSpeedKmh = 0,
         )
     }
 
-    private fun handleLocation(location: Location) {
-        val speedKmh = if (location.hasSpeed()) {
-            (location.speed * 3.6f).roundToInt().coerceAtLeast(0)
-        } else {
-            0
+    @SuppressLint("MissingPermission")
+    private fun readBestCoarseLastKnown(manager: LocationManager): Location? {
+        val providers = listOf(
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER,
+            LocationManager.GPS_PROVIDER,
+        )
+        var best: Location? = null
+        for (provider in providers) {
+            val candidate = runCatching { manager.getLastKnownLocation(provider) }.getOrNull() ?: continue
+            if (best == null || candidate.time > best.time) {
+                best = candidate
+            }
         }
-        val prev = lastLocation
-        val deltaKm = if (prev != null && location.accuracy <= 35f) {
-            val meters = prev.distanceTo(location)
-            if (meters in 1.5f..500f) meters / 1000.0 else 0.0
-        } else {
-            0.0
-        }
-        lastLocation = location
+        return best
+    }
 
-        val bearing = if (location.hasBearing() && speedKmh >= 3) {
-            location.bearing
-        } else {
-            _state.value.bearingDegrees
-        }
-
+    private fun publishCoarseLocation(location: Location) {
         _state.value = _state.value.copy(
-            speedKmh = if (speedKmh <= 2) 0 else speedKmh,
-            bearingDegrees = bearing,
-            cardinalDirection = bearingToCardinal(bearing),
-            hasGpsFix = true,
-            tripDistanceKm = _state.value.tripDistanceKm + deltaKm,
-            maxSpeedKmh = maxOf(_state.value.maxSpeedKmh, speedKmh),
             latitude = location.latitude,
             longitude = location.longitude,
         )
@@ -165,5 +160,10 @@ class TelemetryTracker(context: Context) {
             Manifest.permission.ACCESS_COARSE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
         return fine || coarse
+    }
+
+    companion object {
+        const val COARSE_INTERVAL_MS = 15 * 60_000L
+        const val COARSE_MIN_DISTANCE_METERS = 5_000f
     }
 }

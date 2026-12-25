@@ -76,6 +76,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.onyxdrive.carhub.media.CarPlaybackController
+import com.onyxdrive.carhub.media.PlaybackSource
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
@@ -106,10 +107,14 @@ fun IptvScreen(
         if (selectedGroup == "Todos") channels else channels.filter { it.group == selectedGroup }
     }
 
-    // Auto-start first channel when entering IPTV with no active playback
+    val isIptvSource = playbackState.source == PlaybackSource.IPTV
+    val iptvAudioOnly = isIptvSource && playbackState.isAudioOnly
+
+    // Auto-start first playable channel when entering IPTV with no active IPTV playback
     LaunchedEffect(channels) {
-        if (channels.isNotEmpty() && playbackState.currentUrl.isNullOrBlank()) {
-            playbackController.setChannelList(channels, startIndex = 0)
+        val playable = channels.filterNot { it.preferWebPlayer }
+        if (playable.isNotEmpty() && !isIptvSource) {
+            playbackController.setChannelList(playable, startIndex = 0)
         }
     }
 
@@ -162,7 +167,7 @@ fun IptvScreen(
         ) {
             val player = remember(playbackController) { playbackController.getPlayer() }
 
-            if (!playbackState.isAudioOnly) {
+            if (!iptvAudioOnly) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
@@ -216,7 +221,7 @@ fun IptvScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = playbackState.title.ifBlank { "Transmissão IPTV" },
+                        text = if (isIptvSource) playbackState.title.ifBlank { "Transmissão IPTV" } else "Selecione um canal",
                         color = Color(0xFFA8B5CC),
                         fontSize = 15.sp
                     )
@@ -258,14 +263,14 @@ fun IptvScreen(
 
                 Column {
                     Text(
-                        text = playbackState.title.ifBlank { "Selecione um canal" },
+                        text = if (isIptvSource) playbackState.title.ifBlank { "Selecione um canal" } else "Selecione um canal",
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (playbackState.subtitle.isNotBlank()) {
+                    if (isIptvSource && playbackState.subtitle.isNotBlank()) {
                         Text(
                             text = playbackState.subtitle,
                             color = Color(0xFFCBD5E1),
@@ -491,7 +496,7 @@ fun IptvScreen(
                     contentPadding = PaddingValues(bottom = 8.dp)
                 ) {
                     itemsIndexed(filteredChannels, key = { _, ch -> ch.id }) { _, channel ->
-                        val isCurrent = playbackState.currentUrl == channel.url
+                        val isCurrent = isIptvSource && playbackState.currentUrl == channel.url
                         val fullIndex = channels.indexOfFirst { it.id == channel.id }.coerceAtLeast(0)
 
                         Row(
@@ -520,10 +525,10 @@ fun IptvScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "${fullIndex + 1}",
+                                    text = channel.channelNumber.ifBlank { "${fullIndex + 1}" },
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp
+                                    fontSize = 12.sp
                                 )
                             }
 

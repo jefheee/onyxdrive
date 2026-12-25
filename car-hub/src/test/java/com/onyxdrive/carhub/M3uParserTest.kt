@@ -79,4 +79,32 @@ class M3uParserTest {
         assertTrue(M3uParser.parse("").isEmpty())
         assertTrue(M3uParser.parse("#EXTM3U\n# just a comment\nnot-a-valid-url").isEmpty())
     }
+
+    @Test
+    fun `supports defaulted channelNumber fallbackWebUrl and preferWebPlayer fields on IptvChannel`() {
+        val defaultChannel = IptvChannel(
+            id = "sc_ndtv",
+            name = "NDTV",
+            url = "https://example.org/ndtv.m3u8"
+        )
+        assertEquals(IptvChannel.DEFAULT_GROUP, defaultChannel.group)
+        assertNull(defaultChannel.logoUrl)
+        assertEquals("", defaultChannel.channelNumber)
+        assertNull(defaultChannel.fallbackWebUrl)
+        assertEquals(false, defaultChannel.preferWebPlayer)
+
+        val hybridChannel = IptvChannel(
+            id = "sc_nsc",
+            name = "NSC TV (Globo SC 12.1)",
+            url = "https://globoplay.globo.com/tv-globo/ao-vivo/6120663/",
+            group = "SC / Regionais",
+            logoUrl = null,
+            channelNumber = "12.1",
+            fallbackWebUrl = "https://globoplay.globo.com/tv-globo/ao-vivo/6120663/",
+            preferWebPlayer = true
+        )
+        assertEquals("12.1", hybridChannel.channelNumber)
+        assertTrue(hybridChannel.preferWebPlayer)
+        assertTrue(hybridChannel.fallbackWebUrl!!.contains("globoplay.globo.com"))
+    }
 }

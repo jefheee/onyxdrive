@@ -24,7 +24,6 @@ import com.onyxdrive.carhub.cockpit.TelemetryTracker
 import com.onyxdrive.carhub.cockpit.WeatherRepository
 import com.onyxdrive.carhub.design.AdaptiveDensity
 import com.onyxdrive.carhub.design.AdaptiveGeometry
-import com.onyxdrive.carhub.design.CarDisplayPreset
 import com.onyxdrive.carhub.design.CarGeometry
 import com.onyxdrive.carhub.iptv.IptvRepository
 import com.onyxdrive.carhub.media.CarPlaybackController
@@ -33,8 +32,8 @@ import com.onyxdrive.proxy.ProxyBroadcasts
 import com.onyxdrive.proxy.ProxyPreferencesRepository
 
 /**
- * Full-screen immersive landscape 8" Car Hub Activity (Chevrolet MyLink 3 / Android Auto).
- * Supports both live wireless projection and Standalone 8" Landscape Preview mode.
+ * Full-screen immersive landscape 8" Car Hub Activity (Chevrolet Onix Plus LTZ / MyLink 3).
+ * Supports both live wireless Android Auto projection and Standalone 8" Landscape Preview mode.
  */
 class CarHubActivity : ComponentActivity() {
 
@@ -44,6 +43,7 @@ class CarHubActivity : ComponentActivity() {
     private lateinit var weatherRepository: WeatherRepository
     private lateinit var telemetryTracker: TelemetryTracker
     private lateinit var screenMirrorEngine: ScreenMirrorEngine
+    private lateinit var preferencesRepository: ProxyPreferencesRepository
 
     private val mediaProjectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -98,6 +98,7 @@ class CarHubActivity : ComponentActivity() {
             resolveCurrentDisplayGeometry()
         }
 
+        preferencesRepository = ProxyPreferencesRepository(applicationContext)
         playbackController = CarPlaybackController(applicationContext)
         bookmarkRepository = BookmarkRepository(applicationContext)
         iptvRepository = IptvRepository(applicationContext)
@@ -105,7 +106,7 @@ class CarHubActivity : ComponentActivity() {
         telemetryTracker = TelemetryTracker(applicationContext)
         screenMirrorEngine = ScreenMirrorEngine(
             context = applicationContext,
-            preferencesRepository = ProxyPreferencesRepository(applicationContext),
+            preferencesRepository = preferencesRepository,
         )
 
         registerProxyGeometryReceiver()
@@ -113,22 +114,16 @@ class CarHubActivity : ComponentActivity() {
         setContent {
             CarHubRoot(
                 geometry = geometryState.value,
-                isStandalonePreview = isStandalonePreview,
                 playbackController = playbackController,
                 bookmarkRepository = bookmarkRepository,
                 iptvRepository = iptvRepository,
                 weatherRepository = weatherRepository,
                 telemetryTracker = telemetryTracker,
                 screenMirrorEngine = screenMirrorEngine,
+                preferencesRepository = preferencesRepository,
                 onRequestScreenCapture = {
                     runCatching {
                         mediaProjectionLauncher.launch(screenMirrorEngine.createCaptureIntent())
-                    }
-                },
-                onSelectPreviewPreset = { preset ->
-                    geometryState.value = when (preset) {
-                        CarDisplayPreset.WVGA_480P -> AdaptiveGeometry.preset480p()
-                        CarDisplayPreset.HD_720P, CarDisplayPreset.CUSTOM -> AdaptiveGeometry.preset720p()
                     }
                 },
                 onReturnToAndroidAuto = { returnToAndroidAuto() },

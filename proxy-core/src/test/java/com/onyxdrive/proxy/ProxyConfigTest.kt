@@ -1,19 +1,35 @@
 package com.onyxdrive.proxy
 
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 class ProxyConfigTest {
 
-    @get:Rule
-    val tempFolder = TemporaryFolder()
+    private class InMemoryPreferencesDataStore : DataStore<Preferences> {
+        private val mutex = Mutex()
+        private val state = MutableStateFlow(emptyPreferences())
+
+        override val data: Flow<Preferences> = state
+
+        override suspend fun updateData(
+            transform: suspend (t: Preferences) -> Preferences
+        ): Preferences = mutex.withLock {
+            val updated = transform(state.value)
+            state.value = updated
+            updated
+        }
+    }
 
     @Test
     fun resolutionPresetsMatchMyLink3Specs() {
@@ -45,9 +61,13 @@ class ProxyConfigTest {
         assertTrue(defaults.autoStartHeadUnitServer)
         assertEquals(ResolutionPreset.HD_720P_60, defaults.resolutionPreset)
         assertEquals(DpiPreset.DPI_145, defaults.dpiPreset)
-        assertFalse(defaults.dimPhoneScreen)
+        assertTrue(defaults.dimPhoneScreen)
         assertFalse(defaults.solarNightModeFallback)
         assertTrue(defaults.lockLandscapeOnMirror)
+        assertTrue(defaults.dataSaverEnabled)
+        assertEquals(DataSaverLevel.BALANCED, defaults.dataSaverLevel)
+        assertTrue(defaults.audioOnlyDisablesVideo)
+        assertTrue(defaults.autoThemeSync)
     }
 
     @Test
@@ -64,10 +84,7 @@ class ProxyConfigTest {
 
     @Test
     fun preferencesRepositoryPersistsAllSettings() = runTest {
-        val dataStore = PreferenceDataStoreFactory.create(
-            scope = backgroundScope,
-            produceFile = { tempFolder.newFile("proxy_settings.preferences_pb") }
-        )
+        val dataStore = InMemoryPreferencesDataStore()
         val repo = ProxyPreferencesRepository(dataStore)
 
         assertEquals(ProxySettings(), repo.settingsFlow.first())
@@ -78,9 +95,13 @@ class ProxyConfigTest {
         repo.updateAutoStart(false)
         repo.updateResolution(ResolutionPreset.WVGA_480P_60)
         repo.updateDpi(DpiPreset.DPI_130)
-        repo.updateDimScreen(true)
+        repo.updateDimScreen(false)
         repo.updateSolarNightModeFallback(true)
         repo.updateLockLandscapeOnMirror(false)
+        repo.updateDataSaverEnabled(false)
+        repo.updateDataSaverLevel(DataSaverLevel.MAX)
+        repo.updateAudioOnlyDisablesVideo(false)
+        repo.updateAutoThemeSync(false)
         repo.updateLastCarAddress("AA:BB:CC:DD:EE:FF")
 
         val updated = repo.settingsFlow.first()
@@ -90,9 +111,13 @@ class ProxyConfigTest {
         assertFalse(updated.autoStartHeadUnitServer)
         assertEquals(ResolutionPreset.WVGA_480P_60, updated.resolutionPreset)
         assertEquals(DpiPreset.DPI_130, updated.dpiPreset)
-        assertTrue(updated.dimPhoneScreen)
+        assertFalse(updated.dimPhoneScreen)
         assertTrue(updated.solarNightModeFallback)
         assertFalse(updated.lockLandscapeOnMirror)
+        assertFalse(updated.dataSaverEnabled)
+        assertEquals(DataSaverLevel.MAX, updated.dataSaverLevel)
+        assertFalse(updated.audioOnlyDisablesVideo)
+        assertFalse(updated.autoThemeSync)
         assertEquals("AA:BB:CC:DD:EE:FF", repo.getLastCarAddress())
     }
 

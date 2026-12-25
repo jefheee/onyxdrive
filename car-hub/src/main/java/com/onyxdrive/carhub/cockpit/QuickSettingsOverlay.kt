@@ -14,17 +14,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.ScreenshotMonitor
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -37,15 +33,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.onyxdrive.carhub.design.CarDisplayPreset
-import com.onyxdrive.carhub.design.CarTouchButton
+import com.onyxdrive.carhub.design.AdaptiveGeometry
 import com.onyxdrive.carhub.design.LocalCarGeometry
 import com.onyxdrive.carhub.design.LocalOnyxPalette
 import com.onyxdrive.carhub.design.ThemeMode
 import com.onyxdrive.carhub.design.onyxGlassCard
 
 /**
- * Automotive Quick Settings panel tailored for 8" landscape head units.
+ * Optional quick-controls sheet styled in Chevrolet Onix Plus LTZ OEM tokens.
+ * Primary toggles live directly inside Cockpit's Travel Mode card.
  */
 @Composable
 fun QuickSettingsScreen(
@@ -53,11 +49,8 @@ fun QuickSettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     isAudioOnlyMode: Boolean,
     onAudioOnlyModeChange: (Boolean) -> Unit,
-    isStandalonePreview: Boolean,
-    onSelectPreviewPreset: (CarDisplayPreset) -> Unit,
-    notificationAccessEnabled: Boolean,
-    onRefreshWeather: () -> Unit,
-    onResetTrip: () -> Unit,
+    isDataSaverEnabled: Boolean,
+    onDataSaverEnabledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalOnyxPalette.current
@@ -66,18 +59,9 @@ fun QuickSettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(geometry.sectionSpacing),
+            .padding(geometry.outerPadding),
         verticalArrangement = Arrangement.spacedBy(geometry.sectionSpacing),
     ) {
-        Text(
-            text = "Ajustes Rápidos do Cockpit",
-            color = palette.textPrimary,
-            fontSize = if (geometry.isCompact) 20.sp else 24.sp,
-            fontWeight = FontWeight.ExtraBold,
-        )
-
-        // Row 1: Theme Day/Night + Background Audio Mode
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(geometry.sectionSpacing),
@@ -128,7 +112,7 @@ fun QuickSettingsScreen(
                     .weight(1f)
                     .onyxGlassCard(palette = palette, cornerRadius = geometry.cardCornerRadius)
                     .padding(geometry.cardPadding),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -139,146 +123,25 @@ fun QuickSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Headphones,
-                            contentDescription = null,
-                            tint = palette.accent,
-                        )
-                        Text(
-                            text = "Modo Áudio",
-                            color = palette.textPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Icon(Icons.Rounded.Headphones, contentDescription = null, tint = palette.accent)
+                        Text("Modo Áudio", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
-                    Switch(
-                        checked = isAudioOnlyMode,
-                        onCheckedChange = onAudioOnlyModeChange,
-                    )
+                    Switch(checked = isAudioOnlyMode, onCheckedChange = onAudioOnlyModeChange)
                 }
-                Text(
-                    text = "Mantém áudio do YouTube/IPTV contínuo ao voltar para o Waze ou Google Maps.",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
-                )
-            }
-        }
 
-        // Row 2: Display Geometry + System Integrations
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(geometry.sectionSpacing),
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .onyxGlassCard(palette = palette, cornerRadius = geometry.cardCornerRadius)
-                    .padding(geometry.cardPadding),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ScreenshotMonitor,
-                        contentDescription = null,
-                        tint = palette.accent,
-                    )
-                    Text(
-                        text = "Tela 8\" (${geometry.widthPx}x${geometry.heightPx} · ${geometry.densityDpi} DPI)",
-                        color = palette.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Text(
-                    text = "Perfil ativo: ${geometry.preset.label} · Toque mín: ${geometry.minTouchTarget.value.toInt()}dp",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
-                )
-                if (isStandalonePreview) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CarTouchButton(
-                            onClick = { onSelectPreviewPreset(CarDisplayPreset.HD_720P) },
-                            contentDescription = "Simular 1280x720",
-                            selected = geometry.preset == CarDisplayPreset.HD_720P,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                text = "720p (8\" HD)",
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                            )
-                        }
-                        CarTouchButton(
-                            onClick = { onSelectPreviewPreset(CarDisplayPreset.WVGA_480P) },
-                            contentDescription = "Simular 800x480",
-                            selected = geometry.preset == CarDisplayPreset.WVGA_480P,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                text = "480p (WVGA)",
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .onyxGlassCard(palette = palette, cornerRadius = geometry.cardCornerRadius)
-                    .padding(geometry.cardPadding),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "Ações e Diagnóstico",
-                    color = palette.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = if (notificationAccessEnabled) {
-                        "Mídia Externa (Spotify/YouTube): Conectado"
-                    } else {
-                        "Mídia Externa: Permissão de Notificações pendente"
-                    },
-                    color = if (notificationAccessEnabled) palette.good else palette.warning,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CarTouchButton(
-                        onClick = onRefreshWeather,
-                        contentDescription = "Atualizar Clima",
-                        modifier = Modifier.weight(1f),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Icons.Rounded.Refresh, null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                            Text("Clima", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
+                        Icon(Icons.Rounded.DataSaverOn, contentDescription = null, tint = palette.accent)
+                        Text("Economia de Dados", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
-                    CarTouchButton(
-                        onClick = onResetTrip,
-                        contentDescription = "Zerar Viagem",
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Icons.Rounded.RestartAlt, null, tint = palette.warning, modifier = Modifier.size(18.dp))
-                            Text("Zerar Trip", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
-                    }
+                    Switch(checked = isDataSaverEnabled, onCheckedChange = onDataSaverEnabledChange)
                 }
             }
         }
@@ -295,7 +158,7 @@ private fun ThemeOptionButton(
 ) {
     val palette = LocalOnyxPalette.current
     val geometry = LocalCarGeometry.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(AdaptiveGeometry.DefaultButtonCornerRadius)
     val bg = if (selected) palette.accent else palette.surfaceElevated
     val fg = if (selected) palette.onAccent else palette.textPrimary
 
@@ -304,7 +167,7 @@ private fun ThemeOptionButton(
             .defaultMinSize(minHeight = geometry.minTouchTarget)
             .clip(shape)
             .background(bg, shape)
-            .border(1.dp, if (selected) palette.accent else palette.glassBorder, shape)
+            .border(1.dp, if (selected) palette.accent else palette.borderElevated, shape)
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,

@@ -24,21 +24,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
-import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SignalWifiOff
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -63,9 +59,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.onyxdrive.carhub.design.AdaptiveGeometry
 import com.onyxdrive.carhub.design.LocalCarGeometry
 import com.onyxdrive.carhub.design.LocalOnyxPalette
 import kotlinx.coroutines.delay
@@ -73,31 +70,33 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Fixed 4-destination primary navigation model for the Chevrolet Onix Plus LTZ CarHub rail.
+ */
 enum class CarDestination(
     val label: String,
     val contentDescription: String,
     val icon: ImageVector,
 ) {
-    HOME("Cockpit", "Início e Cockpit", Icons.Rounded.Dashboard),
+    HOME("Início", "Início", Icons.Rounded.Home),
     YOUTUBE("YouTube", "Abrir YouTube", Icons.Rounded.PlayCircle),
-    IPTV("TV Aberta", "Abrir TV Aberta IPTV", Icons.Rounded.LiveTv),
-    BROWSER("Web", "Abrir Navegador e Streamings", Icons.Rounded.Language),
+    TV_WEB("TV & Web", "Abrir TV Aberta, Pluto TV e Web", Icons.Rounded.LiveTv),
     MIRROR("Espelhar", "Espelhar Tela do Celular", Icons.AutoMirrored.Rounded.ScreenShare),
-    SETTINGS("Ajustes", "Ajustes Rápidos", Icons.Rounded.Tune),
 }
 
 private enum class SignalType { WIFI, CELLULAR, OFFLINE }
 
 /**
- * Left vertical automotive navigation rail (Coolwalk + CarPlay inspired) with live clock,
- * battery & signal status, primary hub destinations, and 1-tap return to Android Auto.
+ * Fixed, zero-scroll Chevrolet Onix Plus LTZ OEM navigation rail:
+ * - Top: subtle Chevy Gold brand mark, live clock, and compact battery/network status.
+ * - Center: exactly 4 proportional navigation items filling available height cleanly.
+ * - Bottom: fixed 1-tap return button to Android Auto.
  */
 @Composable
 fun AppRail(
     selectedDestination: CarDestination,
     onSelectDestination: (CarDestination) -> Unit,
     onReturnToAndroidAuto: () -> Unit,
-    isAudioOnlyActive: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalOnyxPalette.current
@@ -141,8 +140,9 @@ fun AppRail(
         }
     }
 
-    val railPadding = if (geometry.isCompact) 8.dp else 12.dp
-    val navSpacing = if (geometry.isCompact) 6.dp else 10.dp
+    val horizontalPad = if (geometry.isCompact) 7.dp else 9.dp
+    val verticalPad = if (geometry.isCompact) 10.dp else 14.dp
+    val navGap = if (geometry.isCompact) 6.dp else 8.dp
 
     Column(
         modifier = modifier
@@ -157,10 +157,21 @@ fun AppRail(
                     strokeWidth = 1.dp.toPx(),
                 )
             }
-            .padding(horizontal = railPadding, vertical = if (geometry.isCompact) 10.dp else 14.dp),
+            .padding(horizontal = horizontalPad, vertical = verticalPad),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Status cluster: Clock + Battery + Signal
+        // Subtle Chevrolet Gold LTZ micro-accent brand signature
+        Box(
+            modifier = Modifier
+                .width(22.dp)
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(palette.chevyGold),
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Top Status Cluster: Clock + Compact Network & Battery
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth(),
@@ -169,16 +180,17 @@ fun AppRail(
                 text = clockText,
                 color = palette.textPrimary,
                 style = TextStyle(
-                    fontSize = if (geometry.isCompact) 16.sp else 19.sp,
+                    fontSize = if (geometry.isCompact) 16.sp else 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFeatureSettings = "tnum",
                 ),
                 maxLines = 1,
+                softWrap = false,
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Icon(
                     imageVector = when (signalType) {
@@ -186,9 +198,9 @@ fun AppRail(
                         SignalType.CELLULAR -> Icons.Rounded.SignalCellularAlt
                         SignalType.OFFLINE -> Icons.Rounded.SignalWifiOff
                     },
-                    contentDescription = "Sinal de rede",
+                    contentDescription = "Rede",
                     tint = if (signalType == SignalType.OFFLINE) palette.warning else palette.textSecondary,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(12.dp),
                 )
                 Icon(
                     imageVector = if (isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
@@ -198,98 +210,97 @@ fun AppRail(
                         batteryPercent <= 18 -> palette.danger
                         else -> palette.textSecondary
                     },
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(13.dp),
                 )
                 Text(
                     text = "$batteryPercent%",
                     color = palette.textSecondary,
                     style = TextStyle(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum",
                     ),
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(if (geometry.isCompact) 8.dp else 14.dp))
+        Spacer(modifier = Modifier.height(if (geometry.isCompact) 8.dp else 12.dp))
 
-        // Primary Hub Navigation Rail Buttons
+        // Fixed Non-Scrolling Proportional 4-Item Navigation Cluster
         Column(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(navSpacing, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(navGap),
         ) {
             CarDestination.entries.forEach { destination ->
                 val selected = selectedDestination == destination
-                RailNavButton(
+                RailNavItem(
                     icon = destination.icon,
                     label = destination.label,
                     contentDescription = destination.contentDescription,
                     selected = selected,
-                    showBadgeDot = destination == CarDestination.SETTINGS && isAudioOnlyActive,
                     onClick = { onSelectDestination(destination) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(navSpacing))
+        Spacer(modifier = Modifier.height(navGap))
 
-        // Return to Android Auto button
-        RailNavButton(
-            icon = Icons.AutoMirrored.Rounded.ExitToApp,
-            label = "Voltar AA",
-            contentDescription = "Voltar ao Android Auto",
-            selected = false,
-            accentColor = palette.warning,
+        // Fixed Footer: Compact 1-tap Android Auto Return Button
+        AndroidAutoReturnButton(
             onClick = onReturnToAndroidAuto,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
 
 @Composable
-private fun RailNavButton(
+private fun RailNavItem(
     icon: ImageVector,
     label: String,
     contentDescription: String,
     selected: Boolean,
     onClick: () -> Unit,
-    accentColor: Color? = null,
-    showBadgeDot: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val palette = LocalOnyxPalette.current
     val geometry = LocalCarGeometry.current
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
 
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(AdaptiveGeometry.DefaultButtonCornerRadius)
     val bgColor = when {
-        selected -> palette.accent
+        selected -> palette.accentContainer
         isFocused -> palette.surfaceElevated
         else -> Color.Transparent
     }
-    val tintColor = when {
-        selected -> palette.onAccent
-        accentColor != null -> accentColor
+    val borderColor = when {
+        isFocused -> palette.accentHighlight
+        selected -> palette.accent.copy(alpha = 0.72f)
+        else -> Color.Transparent
+    }
+    val iconTint = when {
+        selected -> if (palette.isNight) palette.accentHighlight else palette.accent
         else -> palette.textSecondary
     }
-    val borderColor = when {
-        isFocused -> palette.accent
-        selected -> Color.Transparent
-        else -> Color.Transparent
+    val textTint = when {
+        selected -> palette.textPrimary
+        else -> palette.textSecondary
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .defaultMinSize(minWidth = geometry.minTouchTarget, minHeight = geometry.minTouchTarget)
             .clip(shape)
             .background(bgColor, shape)
-            .border(width = if (isFocused) 2.dp else 0.dp, color = borderColor, shape = shape)
+            .border(width = if (selected || isFocused) 1.dp else 0.dp, color = borderColor, shape = shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -297,9 +308,20 @@ private fun RailNavButton(
                 onClick = onClick,
             )
             .semantics { this.contentDescription = contentDescription }
-            .padding(vertical = if (geometry.isCompact) 4.dp else 6.dp, horizontal = 2.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(palette.accent),
+            )
+        }
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -307,29 +329,61 @@ private fun RailNavButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = tintColor,
-                modifier = Modifier.size(if (geometry.isCompact) 24.dp else 26.dp),
+                tint = iconTint,
+                modifier = Modifier.size(if (geometry.isCompact) 22.dp else 24.dp),
             )
-            if (!geometry.isCompact) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = label,
-                    color = tintColor,
-                    fontSize = 10.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = label,
+                color = textTint,
+                fontSize = if (geometry.isCompact) 10.sp else 11.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
-        if (showBadgeDot) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(palette.good)
+    }
+}
+
+@Composable
+private fun AndroidAutoReturnButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOnyxPalette.current
+    val geometry = LocalCarGeometry.current
+    val shape = RoundedCornerShape(AdaptiveGeometry.DefaultButtonCornerRadius)
+
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = geometry.minTouchTarget, minHeight = geometry.minTouchTarget)
+            .clip(shape)
+            .background(palette.surfaceElevated, shape)
+            .border(1.dp, palette.borderElevated, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Voltar ao Android Auto" }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Auto",
+                color = palette.textPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

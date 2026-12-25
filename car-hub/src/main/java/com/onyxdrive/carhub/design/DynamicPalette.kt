@@ -17,9 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Extracts dynamic Material You album-art accents using [androidx.palette.graphics.Palette]
- * and adjusts contrast so controls and progress indicators remain readable in both OLED night
- * and bright daylight driving conditions.
+ * Extracts subtle album-art accents using [androidx.palette.graphics.Palette]
+ * and enforces WCAG 2.1 AA contrast across Black Piano Night and Brushed Silver Day surfaces.
  */
 object DynamicPalette {
     /** WCAG 2.1 AA minimum contrast ratio for normal text (4.5:1). */
@@ -28,8 +27,8 @@ object DynamicPalette {
     /** WCAG 2.1 AA minimum contrast ratio for large icons/UI indicators (3.0:1). */
     const val MIN_UI_CONTRAST_RATIO = 3.0f
 
-    private val DARK_INK = Color(0xFF0E1117)
-    private val LIGHT_INK = Color(0xFFF3F6FC)
+    private val DARK_INK = Color(0xFF07080A)
+    private val LIGHT_INK = Color(0xFFF3F5F8)
 
     /**
      * Extracts the best vibrant/muted accent color from [bitmap] synchronously (call off-main-thread).
@@ -64,7 +63,7 @@ object DynamicPalette {
     }
 
     /**
-     * Nudges [accent] toward high-luminance tint (night) or deep ink (day) until it meets
+     * Nudges [accent] toward crisp light ink (night) or deep black-piano ink (day) until it meets
      * [minRatio] WCAG contrast against [surface].
      */
     fun ensureMinContrast(
@@ -130,7 +129,7 @@ fun rememberDynamicAlbumAccent(
 
     val animated by animateColorAsState(
         targetValue = extracted,
-        animationSpec = tween(durationMillis = 700),
+        animationSpec = tween(durationMillis = 600),
         label = "dynamicAlbumAccent",
     )
     return animated

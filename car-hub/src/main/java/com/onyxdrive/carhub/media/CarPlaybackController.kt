@@ -5,13 +5,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.onyxdrive.carhub.iptv.IptvChannel
+import com.onyxdrive.proxy.DataSaverPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +22,8 @@ import kotlinx.coroutines.flow.update
 
 /**
  * Unified car playback controller for IPTV, Audio-Only YouTube/stream background playback,
- * steering-wheel Next/Previous zapping, and automatic 4G/5G transient error reconnection.
+ * cellular Data Saver track capping, steering-wheel Next/Previous zapping, and automatic
+ * 4G/5G transient error reconnection.
  */
 class CarPlaybackController(context: Context) {
 
@@ -35,9 +39,15 @@ class CarPlaybackController(context: Context) {
     private var pendingReconnectRunnable: Runnable? = null
     private var listenerAttached: Boolean = false
     private var isReleased: Boolean = false
+    private var lastDataSaverConstraints: DataSaverPolicy.StreamConstraints? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (_stateFlow.value.source == PlaybackSource.YOUTUBE_AUDIO &&
+                !isDirectPlayableStream(_stateFlow.value.currentUrl)
+            ) {
+                return
+            }
             if (isPlaying) {
                 reconnectAttempt = 0
                 cancelScheduledReconnect()
@@ -54,6 +64,11 @@ class CarPlaybackController(context: Context) {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (_stateFlow.value.source == PlaybackSource.YOUTUBE_AUDIO &&
+                !isDirectPlayableStream(_stateFlow.value.currentUrl)
+            ) {
+                return
+            }
             val player = CarMediaEngine.peekPlayer()
             val isBuffering = playbackState == Player.STATE_BUFFERING
             val isPlaying = player?.isPlaying == true
@@ -72,6 +87,7 @@ class CarPlaybackController(context: Context) {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val player = CarMediaEngine.peekPlayer() ?: return
+            if (_stateFlow.value.source != PlaybackSource.IPTV) return
             val index = player.currentMediaItemIndex
             if (channels.isNotEmpty() && index in channels.indices) {
                 currentChannelIndex = index
@@ -81,7 +97,8 @@ class CarPlaybackController(context: Context) {
                         title = ch.name,
                         subtitle = ch.group,
                         currentUrl = ch.url,
-                        errorMessage = null
+                        errorMessage = null,
+                        source = PlaybackSource.IPTV
                     )
                 }
             } else if (mediaItem != null) {
@@ -116,7 +133,7 @@ class CarPlaybackController(context: Context) {
                 _stateFlow.update { prev ->
                     CarMediaReducer.onError(
                         previous = prev,
-                        message = error.localizedMessage ?: "Falha ao reproduzir transmissão",
+                        message = "Transmissão indisponível no momento. Tente reconectar ou use o Player Web.",
                         willRetry = false
                     )
                 }
@@ -133,18 +150,81 @@ class CarPlaybackController(context: Context) {
         return player
     }
 
+    /**
+     * Applies adaptive cellular Data Saver constraints to the underlying Media3
+     * [androidx.media3.exoplayer.trackselection.DefaultTrackSelector] and [ExoPlayer].
+     */
+    fun applyDataSaver(constraints: DataSaverPolicy.StreamConstraints) {
+        lastDataSaverConstraints = constraints
+        runOnMain {
+            CarMediaEngine.applyDataSaver(constraints)
+        }
+    }
+
+    /**
+     * Activates background YouTube Audio Mode tagged as [PlaybackSource.YOUTUBE_AUDIO],
+     * isolated cleanly from [PlaybackSource.IPTV] so TV Aberta never shows YouTube metadata.
+     */
+    fun playYouTubeAudio(url: String, title: String) {
+        if (url.isBlank()) return
+        cancelScheduledReconnect()
+        reconnectAttempt = 0
+        currentChannelIndex = -1
+        ensureBackgroundServiceStarted()
+
+        val directStream = isDirectPlayableStream(url)
+        _stateFlow.update { prev ->
+            CarMediaReducer.onYouTubeAudioSelected(
+                previous = prev,
+                url = url,
+                title = title,
+                isDirectStream = directStream
+            )
+        }
+
+        runOnMain {
+            val player = getPlayer() ?: return@runOnMain
+            applyVideoTrackDisabled(player, disabled = true)
+            if (directStream) {
+                val mediaItem = buildMediaItem(
+                    id = url,
+                    url = url,
+                    title = title.ifBlank { "YouTube • Modo Áudio" },
+                    subtitle = "YouTube • Modo Áudio",
+                    logoUrl = null
+                )
+                player.setMediaItem(mediaItem)
+                player.prepare()
+                player.playWhenReady = true
+            } else {
+                // Pause any previous IPTV stream so YouTube WebView background audio plays cleanly
+                player.pause()
+            }
+        }
+    }
+
     fun playStream(url: String, title: String, subtitle: String = "AO VIVO") {
         if (url.isBlank()) return
         cancelScheduledReconnect()
         reconnectAttempt = 0
         ensureBackgroundServiceStarted()
 
+        val wasYouTubeAudio = _stateFlow.value.source == PlaybackSource.YOUTUBE_AUDIO
         _stateFlow.update { prev ->
-            CarMediaReducer.onStreamSelected(prev, url = url, title = title, subtitle = subtitle)
+            CarMediaReducer.onStreamSelected(
+                previous = prev,
+                url = url,
+                title = title,
+                subtitle = subtitle,
+                source = PlaybackSource.IPTV
+            )
         }
 
         runOnMain {
             val player = getPlayer() ?: return@runOnMain
+            if (wasYouTubeAudio) {
+                applyVideoTrackDisabled(player, disabled = false)
+            }
             val matchingIndex = channels.indexOfFirst { it.url == url }
             if (matchingIndex >= 0) {
                 currentChannelIndex = matchingIndex
@@ -184,17 +264,22 @@ class CarPlaybackController(context: Context) {
         val activeChannel = channels[safeIndex]
 
         ensureBackgroundServiceStarted()
+        val wasYouTubeAudio = _stateFlow.value.source == PlaybackSource.YOUTUBE_AUDIO
         _stateFlow.update { prev ->
             CarMediaReducer.onStreamSelected(
                 previous = prev,
                 url = activeChannel.url,
                 title = activeChannel.name,
-                subtitle = activeChannel.group
+                subtitle = activeChannel.group,
+                source = PlaybackSource.IPTV
             )
         }
 
         runOnMain {
             val player = getPlayer() ?: return@runOnMain
+            if (wasYouTubeAudio) {
+                applyVideoTrackDisabled(player, disabled = false)
+            }
             val items = channels.map { ch ->
                 buildMediaItem(
                     id = ch.id,
@@ -210,7 +295,25 @@ class CarPlaybackController(context: Context) {
         }
     }
 
+    fun stopPlayback() {
+        cancelScheduledReconnect()
+        reconnectAttempt = 0
+        _stateFlow.update { prev -> CarMediaReducer.onStopped(prev) }
+        runOnMain {
+            CarMediaEngine.peekPlayer()?.apply {
+                pause()
+                stop()
+            }
+        }
+    }
+
     fun togglePlayPause() {
+        if (_stateFlow.value.source == PlaybackSource.YOUTUBE_AUDIO &&
+            !isDirectPlayableStream(_stateFlow.value.currentUrl)
+        ) {
+            _stateFlow.update { prev -> prev.copy(isPlaying = !prev.isPlaying) }
+            return
+        }
         runOnMain {
             val player = getPlayer() ?: return@runOnMain
             if (player.isPlaying || player.playWhenReady) {
@@ -264,11 +367,7 @@ class CarPlaybackController(context: Context) {
         _stateFlow.update { prev -> CarMediaReducer.onAudioOnlyChanged(prev, enabled) }
         runOnMain {
             val player = getPlayer() ?: return@runOnMain
-            val updatedParams = player.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, enabled)
-                .build()
-            player.trackSelectionParameters = updatedParams
+            applyVideoTrackDisabled(player, disabled = enabled)
         }
     }
 
@@ -297,6 +396,30 @@ class CarPlaybackController(context: Context) {
         CarMediaEngine.releaseIfIdle()
     }
 
+    @OptIn(UnstableApi::class)
+    private fun applyVideoTrackDisabled(player: ExoPlayer, disabled: Boolean) {
+        val constraints = lastDataSaverConstraints
+        val builder = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled)
+        if (constraints != null) {
+            builder
+                .setMaxVideoSize(constraints.maxVideoWidth, constraints.maxVideoHeight)
+                .setMaxVideoBitrate(constraints.maxVideoBitrateBps)
+        }
+        val params = builder.build()
+        player.trackSelectionParameters = params
+        CarMediaEngine.peekTrackSelector()?.let { selector ->
+            val selectorBuilder = selector.buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled)
+            if (constraints != null) {
+                selectorBuilder
+                    .setMaxVideoSize(constraints.maxVideoWidth, constraints.maxVideoHeight)
+                    .setMaxVideoBitrate(constraints.maxVideoBitrateBps)
+            }
+            selector.setParameters(selectorBuilder)
+        }
+    }
+
     private fun zapToChannelIndex(index: Int) {
         val target = channels.getOrNull(index) ?: return
         currentChannelIndex = index
@@ -304,17 +427,22 @@ class CarPlaybackController(context: Context) {
         reconnectAttempt = 0
         ensureBackgroundServiceStarted()
 
+        val wasYouTubeAudio = _stateFlow.value.source == PlaybackSource.YOUTUBE_AUDIO
         _stateFlow.update { prev ->
             CarMediaReducer.onStreamSelected(
                 previous = prev,
                 url = target.url,
                 title = target.name,
-                subtitle = target.group
+                subtitle = target.group,
+                source = PlaybackSource.IPTV
             )
         }
 
         runOnMain {
             val player = getPlayer() ?: return@runOnMain
+            if (wasYouTubeAudio) {
+                applyVideoTrackDisabled(player, disabled = false)
+            }
             if (player.mediaItemCount == channels.size) {
                 player.seekToDefaultPosition(index)
                 player.prepare()
@@ -389,5 +517,19 @@ class CarPlaybackController(context: Context) {
             .setUri(url)
             .setMediaMetadata(metadataBuilder.build())
             .build()
+    }
+
+    companion object {
+        internal fun isDirectPlayableStream(url: String?): Boolean {
+            if (url.isNullOrBlank()) return false
+            val lower = url.lowercase()
+            return lower.contains(".m3u8") ||
+                lower.contains(".mpd") ||
+                lower.contains(".mp3") ||
+                lower.contains(".aac") ||
+                lower.contains(".m4a") ||
+                lower.contains(".opus") ||
+                lower.contains("googlevideo.com/videoplayback")
+        }
     }
 }

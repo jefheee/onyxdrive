@@ -2,10 +2,11 @@
 agp = "8.7.3"
 kotlin = "2.0.21"
 
-composeBom = "2024.12.01"
+composeBom = "2025.04.01"
 media3 = "1.5.1"
 
-datastore = "1.1.1"
+datastore = "1.1.7"
+graphicsPath = "1.0.1"
 coroutines = "1.9.0"
 okhttp = "4.12.0"
 palette = "1.0.0"
@@ -37,6 +38,7 @@ androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.re
 
 # AndroidX & Kotlin
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
+androidx-graphics-path = { group = "androidx.graphics", name = "graphics-path", version.ref = "graphicsPath" }
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }

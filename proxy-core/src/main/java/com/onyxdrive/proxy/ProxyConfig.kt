@@ -30,9 +30,13 @@ data class ProxySettings(
     val autoStartHeadUnitServer: Boolean = true,
     val resolutionPreset: ResolutionPreset = ResolutionPreset.HD_720P_60,
     val dpiPreset: DpiPreset = DpiPreset.DPI_145,
-    val dimPhoneScreen: Boolean = false,
+    val dimPhoneScreen: Boolean = true,
     val solarNightModeFallback: Boolean = false,
-    val lockLandscapeOnMirror: Boolean = true
+    val lockLandscapeOnMirror: Boolean = true,
+    val dataSaverEnabled: Boolean = true,
+    val dataSaverLevel: DataSaverLevel = DataSaverLevel.BALANCED,
+    val audioOnlyDisablesVideo: Boolean = true,
+    val autoThemeSync: Boolean = true
 )
 
 /**

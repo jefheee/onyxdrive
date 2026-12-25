@@ -3,6 +3,7 @@ package com.onyxdrive.carhub
 import com.onyxdrive.carhub.browser.BookmarkManager
 import com.onyxdrive.carhub.youtube.AdBlockEngine
 import com.onyxdrive.carhub.youtube.SponsorBlockClient
+import com.onyxdrive.carhub.youtube.buildYouTubeSearchUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -90,5 +91,15 @@ class AdBlockEngineTest {
         assertEquals("Globoplay", BookmarkManager.displayTitleForUrl("https://globoplay.globo.com"))
         assertEquals("Prime Video", BookmarkManager.displayTitleForUrl("https://www.primevideo.com"))
         assertEquals("Twitch", BookmarkManager.displayTitleForUrl("https://m.twitch.tv"))
+        assertEquals("Pluto TV", BookmarkManager.displayTitleForUrl("https://pluto.tv/br/live-tv"))
+    }
+
+    @Test
+    fun `builds encoded YouTube mobile search URLs for PT-BR voice queries`() {
+        assertEquals("https://m.youtube.com", buildYouTubeSearchUrl("   "))
+        val url = buildYouTubeSearchUrl("música sertaneja ao vivo")
+        assertTrue(url.startsWith("https://m.youtube.com/results?search_query="))
+        assertTrue(url.contains("sertaneja"))
+        assertFalse(url.contains(" "))
     }
 }

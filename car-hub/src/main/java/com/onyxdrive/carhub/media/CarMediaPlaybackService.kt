@@ -7,27 +7,36 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.onyxdrive.carhub.browser.WebViewThemeSync
+import com.onyxdrive.proxy.DataSaverPolicy
 
 /**
  * Shared process-level ExoPlayer engine adopted by both [CarMediaPlaybackService] and
  * [CarPlaybackController] so UI surfaces (IPTV PlayerView) bind instantaneously while
  * [CarMediaPlaybackService] maintains the MediaSession, foreground notification, steering-wheel
- * buttons, and uninterrupted background audio when switching to Waze/Google Maps.
+ * buttons, cellular Data Saver track caps, and uninterrupted background audio.
  */
 internal object CarMediaEngine {
 
-    private const val HTTP_USER_AGENT = "OnyxDrive-CarHub/1.0 (Android Auto)"
     private val lock = Any()
 
     @Volatile
     private var sharedPlayer: ExoPlayer? = null
+
+    @Volatile
+    private var sharedTrackSelector: DefaultTrackSelector? = null
+
+    @Volatile
+    private var pendingDataSaverConstraints: DataSaverPolicy.StreamConstraints? = null
 
     @OptIn(UnstableApi::class)
     fun getOrCreatePlayer(context: Context): ExoPlayer {
@@ -42,10 +51,20 @@ internal object CarMediaEngine {
                 .build()
 
             val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-                .setUserAgent(HTTP_USER_AGENT)
                 .setAllowCrossProtocolRedirects(true)
+                .setUserAgent(WebViewThemeSync.CHROME_MOBILE_UA)
                 .setConnectTimeoutMs(8_000)
                 .setReadTimeoutMs(12_000)
+
+            val trackSelector = DefaultTrackSelector(appContext)
+            pendingDataSaverConstraints?.let { constraints ->
+                trackSelector.setParameters(
+                    trackSelector.buildUponParameters()
+                        .setMaxVideoSize(constraints.maxVideoWidth, constraints.maxVideoHeight)
+                        .setMaxVideoBitrate(constraints.maxVideoBitrateBps)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, constraints.disableVideoTrack)
+                )
+            }
 
             val loadControl = DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
@@ -58,12 +77,14 @@ internal object CarMediaEngine {
 
             val player = ExoPlayer.Builder(appContext)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
+                .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
                 .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .build()
 
+            sharedTrackSelector = trackSelector
             sharedPlayer = player
             return player
         }
@@ -71,12 +92,49 @@ internal object CarMediaEngine {
 
     fun peekPlayer(): ExoPlayer? = sharedPlayer
 
+    fun peekTrackSelector(): DefaultTrackSelector? = sharedTrackSelector
+
+    @OptIn(UnstableApi::class)
+    fun applyDataSaver(constraints: DataSaverPolicy.StreamConstraints) {
+        pendingDataSaverConstraints = constraints
+        synchronized(lock) {
+            val trackSelector = sharedTrackSelector
+            if (trackSelector != null) {
+                trackSelector.setParameters(
+                    trackSelector.buildUponParameters()
+                        .setMaxVideoSize(constraints.maxVideoWidth, constraints.maxVideoHeight)
+                        .setMaxVideoBitrate(constraints.maxVideoBitrateBps)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, constraints.disableVideoTrack)
+                )
+            }
+            val player = sharedPlayer
+            if (player != null) {
+                player.trackSelectionParameters = applyConstraintsToParameters(
+                    base = player.trackSelectionParameters,
+                    constraints = constraints
+                )
+            }
+        }
+    }
+
+    fun applyConstraintsToParameters(
+        base: TrackSelectionParameters,
+        constraints: DataSaverPolicy.StreamConstraints
+    ): TrackSelectionParameters {
+        return base.buildUpon()
+            .setMaxVideoSize(constraints.maxVideoWidth, constraints.maxVideoHeight)
+            .setMaxVideoBitrate(constraints.maxVideoBitrateBps)
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, constraints.disableVideoTrack)
+            .build()
+    }
+
     fun releaseIfIdle() {
         synchronized(lock) {
             val player = sharedPlayer ?: return
             if (!player.isPlaying && !player.playWhenReady) {
                 player.release()
                 sharedPlayer = null
+                sharedTrackSelector = null
             }
         }
     }
@@ -85,6 +143,7 @@ internal object CarMediaEngine {
         synchronized(lock) {
             sharedPlayer?.release()
             sharedPlayer = null
+            sharedTrackSelector = null
         }
     }
 }

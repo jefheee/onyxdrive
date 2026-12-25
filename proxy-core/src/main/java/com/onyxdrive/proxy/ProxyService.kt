@@ -74,7 +74,13 @@ class ProxyService : Service() {
     private var linkUpElapsedMs: Long = 0L
 
     @Volatile
+    private var carAbsentAtMs: Long = 0L
+
+    @Volatile
     private var sessionActive: Boolean = false
+
+    private val wakeLockLock = Any()
+    private var sessionWakeLock: PowerManager.WakeLock? = null
 
     private val stopLatch = CountDownLatch(1)
     private val isStopped: Boolean
@@ -86,7 +92,8 @@ class ProxyService : Service() {
 
     private val stopAfterGrace = Runnable {
         if (!sessionActive) {
-            Log.i(TAG, "Car absent grace period elapsed; stopping ProxyService")
+            Log.i(TAG, "Car absent grace period elapsed; releasing WakeLock and stopping ProxyService")
+            releaseSessionWakeLock()
             stopSelf()
         }
     }
@@ -120,19 +127,23 @@ class ProxyService : Service() {
         when (intent?.action) {
             ACTION_CAR_ABSENT -> {
                 linkUpElapsedMs = 0L
+                carAbsentAtMs = SystemClock.elapsedRealtime()
                 if (dhuTarget == null) {
+                    mainHandler.removeCallbacks(stopAfterGrace)
                     mainHandler.postDelayed(stopAfterGrace, ABSENT_GRACE_MS)
                 }
                 return START_NOT_STICKY
             }
 
             ACTION_STOP -> {
+                releaseSessionWakeLock()
                 stopSelf()
                 return START_NOT_STICKY
             }
         }
 
         linkUpElapsedMs = SystemClock.elapsedRealtime()
+        carAbsentAtMs = 0L
         mainHandler.removeCallbacks(stopAfterGrace)
 
         val requestedDhu = if (intent?.action == ACTION_START_DHU_TEST) {
@@ -168,6 +179,9 @@ class ProxyService : Service() {
         }
         stopNativeProxyIfRunning()
         closeAllTracked()
+        releaseSessionWakeLock()
+        runCatching { ScreenDimmer.restore(this) }
+        runCatching { CarConnectionWatcher.stop(this) }
         bluetoothReconnect?.close()
         bluetoothReconnect = null
         NativeProxyBridge.attachContext(null)
@@ -188,6 +202,9 @@ class ProxyService : Service() {
             RotationLock.setLockLandscapePreference(this, settings.lockLandscapeOnMirror)
             if (settings.dimPhoneScreen) {
                 CarConnectionWatcher.start(this)
+                if (ScreenDimmer.isAllowed(this)) {
+                    ScreenDimmer.dim(this)
+                }
             }
             val target = dhuTarget
             if (target != null) {
@@ -201,6 +218,7 @@ class ProxyService : Service() {
         } finally {
             stopNativeProxyIfRunning()
             closeAllTracked()
+            releaseSessionWakeLock()
             if (isStopped) {
                 ProxyServiceController.updateStatus(ProxyStatus.Idle)
             } else {
@@ -231,7 +249,7 @@ class ProxyService : Service() {
             return
         }
 
-        val wakeLock = acquireSessionWakeLock()
+        acquireSessionWakeLock()
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
             val effectiveDpi = AaUiDensity.effective(
@@ -282,7 +300,7 @@ class ProxyService : Service() {
         } finally {
             sessionActive = false
             stopNativeProxyIfRunning()
-            releaseWakeLock(wakeLock)
+            releaseSessionWakeLock()
         }
     }
 
@@ -312,10 +330,15 @@ class ProxyService : Service() {
             return
         }
 
-        val wakeLock = acquireSessionWakeLock()
         try {
             var attempt = 1
             while (!isStopped) {
+                if (isCarAbsentGraceElapsed()) {
+                    Log.i(TAG, "Car absent grace period elapsed before attempt $attempt; auto-sleeping")
+                    releaseSessionWakeLock()
+                    return
+                }
+                acquireSessionWakeLock()
                 try {
                     publishStatus(ProxyStatus.Connecting(initialSettings.targetBluetoothName))
                     ensureHeadUnitServerStarted(initialSettings)
@@ -403,6 +426,17 @@ class ProxyService : Service() {
                     }
 
                     if (isStopped) return
+                    if (isCarAbsentGraceElapsed()) {
+                        Log.i(TAG, "Car absent grace elapsed after session end; auto-sleeping ProxyService")
+                        releaseSessionWakeLock()
+                        return
+                    }
+                    if (carAbsentAtMs != 0L) {
+                        val remainingMs = (ABSENT_GRACE_MS - (SystemClock.elapsedRealtime() - carAbsentAtMs))
+                            .coerceAtLeast(0L)
+                        mainHandler.removeCallbacks(stopAfterGrace)
+                        mainHandler.postDelayed(stopAfterGrace, remainingMs)
+                    }
                     if (resultCode != 0) {
                         throw IOException(
                             "Sessão TLS nativa encerrada com código $resultCode (${endpoint.ip}:${endpoint.port})"
@@ -413,7 +447,8 @@ class ProxyService : Service() {
                     bootstrap = null
                     carWifi = null
                     closeAllTracked()
-                    if (isStopped) return
+                    releaseSessionWakeLock()
+                    if (isStopped || isCarAbsentGraceElapsed()) return
                     Log.w(TAG, "Wireless proxy attempt $attempt/$MAX_ATTEMPTS failed: ${e.message}")
                     publishStatus(ProxyStatus.Error(e.message ?: "Falha na conexão sem fio"))
                     if (attempt++ >= MAX_ATTEMPTS || stopLatch.await(RETRY_DELAY_SECONDS, TimeUnit.SECONDS)) {
@@ -425,7 +460,7 @@ class ProxyService : Service() {
             sessionActive = false
             stopNativeProxyIfRunning()
             closeAllTracked()
-            releaseWakeLock(wakeLock)
+            releaseSessionWakeLock()
         }
     }
 
@@ -534,11 +569,20 @@ class ProxyService : Service() {
         settingsWatchJob = serviceScope.launch {
             var lastPassenger: Boolean? = null
             var lastDpi: Int? = null
+            var lastDimScreen: Boolean? = null
             preferencesRepository.settingsFlow.collect { settings ->
                 RotationLock.setLockLandscapePreference(
                     this@ProxyService,
                     settings.lockLandscapeOnMirror
                 )
+                if (lastDimScreen != null && lastDimScreen != settings.dimPhoneScreen) {
+                    if (settings.dimPhoneScreen && ScreenDimmer.isAllowed(this@ProxyService)) {
+                        ScreenDimmer.dim(this@ProxyService)
+                    } else if (!settings.dimPhoneScreen) {
+                        ScreenDimmer.restore(this@ProxyService)
+                    }
+                }
+                lastDimScreen = settings.dimPhoneScreen
                 val dpi = AaUiDensity.effective(settings.dpiPreset, settings.resolutionPreset)
                 if (lastPassenger != null && (lastPassenger != settings.passengerModeEnabled || lastDpi != dpi)) {
                     NativeProxyBridge.updateConfigSafe(handle, settings.passengerModeEnabled, dpi)
@@ -585,17 +629,31 @@ class ProxyService : Service() {
         runCatching { resource.close() }
     }
 
-    @SuppressLint("WakelockTimeout")
-    private fun acquireSessionWakeLock(): PowerManager.WakeLock? = runCatching {
-        getSystemService(PowerManager::class.java)
-            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:session")
-            ?.apply {
-                setReferenceCounted(false)
-                acquire()
-            }
-    }.getOrNull()
+    private fun isCarAbsentGraceElapsed(): Boolean {
+        val absentAt = carAbsentAtMs
+        return absentAt != 0L && SystemClock.elapsedRealtime() - absentAt >= ABSENT_GRACE_MS
+    }
 
-    private fun releaseWakeLock(wakeLock: PowerManager.WakeLock?) {
+    @SuppressLint("WakelockTimeout")
+    private fun acquireSessionWakeLock(): PowerManager.WakeLock? = synchronized(wakeLockLock) {
+        val existing = sessionWakeLock
+        if (existing?.isHeld == true) {
+            return existing
+        }
+        runCatching {
+            getSystemService(PowerManager::class.java)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:session")
+                ?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+        }.getOrNull().also { sessionWakeLock = it }
+    }
+
+    private fun releaseSessionWakeLock() {
+        val wakeLock = synchronized(wakeLockLock) {
+            sessionWakeLock.also { sessionWakeLock = null }
+        }
         if (wakeLock?.isHeld == true) {
             runCatching { wakeLock.release() }
         }

@@ -13,7 +13,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Target 8-inch landscape display profiles for Chevrolet MyLink 3 and Android Auto head units.
+ * Canonical 8-inch landscape display profiles for Chevrolet MyLink 3 and Android Auto head units.
  */
 enum class CarDisplayPreset(
     val widthPx: Int,
@@ -27,8 +27,9 @@ enum class CarDisplayPreset(
 }
 
 /**
- * Computed automotive UI geometry tokens scaled cleanly for 8" 720p vs 480p head-unit panels.
- * Touch targets stay strictly within the 56dp-64dp automotive glove/driving ergonomics band.
+ * Single canonical 8" landscape geometry tokens (`1280x720` logical reference, scaled cleanly on
+ * `800x480` via [AdaptiveDensity]). Enforces unified 20.dp card radii, 14.dp button radii,
+ * 16.dp outer padding, 12.dp gaps, and >= 56.dp automotive touch targets.
  */
 @Immutable
 data class CarGeometry(
@@ -43,6 +44,8 @@ data class CarGeometry(
     val cardPadding: Dp,
     val sectionSpacing: Dp,
     val isCompact: Boolean,
+    val buttonCornerRadius: Dp = AdaptiveGeometry.DefaultButtonCornerRadius,
+    val outerPadding: Dp = AdaptiveGeometry.OuterPadding,
 ) {
     val logicalWidthDp: Int
         get() = if (densityDpi > 0) (widthPx * DisplayMetrics.DENSITY_DEFAULT.toFloat() / densityDpi).roundToInt() else widthPx
@@ -57,9 +60,12 @@ object AdaptiveGeometry {
     private const val COMPACT_HEIGHT_THRESHOLD_PX = 540
     private const val COMPACT_WIDTH_THRESHOLD_PX = 960
 
-    val DefaultCardCornerRadius: Dp = 24.dp
+    val DefaultCardCornerRadius: Dp = 20.dp
+    val DefaultButtonCornerRadius: Dp = 14.dp
+    val OuterPadding: Dp = 16.dp
+    val SectionGap: Dp = 12.dp
     val TouchTargetCompact: Dp = 56.dp
-    val TouchTargetStandard: Dp = 64.dp
+    val TouchTargetStandard: Dp = 56.dp
 
     fun preset720p(dpi: Int = CarDisplayPreset.HD_720P.recommendedDpi): CarGeometry =
         resolve(widthPx = 1280, heightPx = 720, densityDpi = dpi)
@@ -68,8 +74,8 @@ object AdaptiveGeometry {
         resolve(widthPx = 800, heightPx = 480, densityDpi = dpi)
 
     /**
-     * Resolves an automotive [CarGeometry] from physical/projected pixel dimensions and DPI.
-     * Guarantees 24dp card rounding and 56dp-64dp minimum touch targets across 8" 720p and 480p panels.
+     * Resolves canonical 8" landscape [CarGeometry] from physical/projected pixel dimensions and DPI.
+     * Guarantees 20.dp card radii, 14.dp button radii, 16.dp outer padding, 12.dp gaps, and 56.dp min touch targets.
      */
     fun resolve(widthPx: Int, heightPx: Int, densityDpi: Int): CarGeometry {
         val safeWidth = widthPx.coerceAtLeast(320)
@@ -90,12 +96,11 @@ object AdaptiveGeometry {
             landscapeW <= COMPACT_WIDTH_THRESHOLD_PX
 
         val rawScale = min(landscapeW / REFERENCE_WIDTH_PX, landscapeH / REFERENCE_HEIGHT_PX)
-        val scaleFactor = rawScale.coerceIn(0.68f, 1.15f)
+        val scaleFactor = rawScale.coerceIn(0.625f, 1.15f)
 
-        val railWidth = if (isCompact) 76.dp else 92.dp
-        val minTouchTarget = if (isCompact) TouchTargetCompact else TouchTargetStandard
-        val cardPadding = if (isCompact) 14.dp else 20.dp
-        val sectionSpacing = if (isCompact) 10.dp else 16.dp
+        val railWidth = if (isCompact) 88.dp else 94.dp
+        val minTouchTarget = TouchTargetStandard
+        val cardPadding = if (isCompact) 14.dp else 16.dp
 
         return CarGeometry(
             widthPx = landscapeW,
@@ -107,24 +112,34 @@ object AdaptiveGeometry {
             minTouchTarget = minTouchTarget,
             cardCornerRadius = DefaultCardCornerRadius,
             cardPadding = cardPadding,
-            sectionSpacing = sectionSpacing,
+            sectionSpacing = SectionGap,
             isCompact = isCompact,
+            buttonCornerRadius = DefaultButtonCornerRadius,
+            outerPadding = OuterPadding,
         )
     }
 }
 
 /**
- * Ported from Vela's AdaptiveDensity: shrinks densityDpi once inside `attachBaseContext`
- * only when the true physical display is narrower than [MIN_WIDTH_DP], preventing clipping
- * on misconfigured head-unit displays while leaving normal/large screens untouched.
+ * Proportional density scaler applied once inside `attachBaseContext`.
+ * Guarantees that both 8" WVGA (`800x480`) head units and high-DPI phone landscape previews
+ * receive at least the canonical `800dp x 480dp` logical canvas so cards and labels never clip.
  */
 object AdaptiveDensity {
     const val MIN_WIDTH_DP = 360
+    const val CANONICAL_LANDSCAPE_MIN_WIDTH_DP = 800
+    const val CANONICAL_LANDSCAPE_MIN_HEIGHT_DP = 480
 
     fun override(base: Context): Configuration? {
         val cfg = base.resources.configuration
-        if (cfg.screenWidthDp <= 0 || cfg.screenWidthDp >= MIN_WIDTH_DP) return null
-        val scale = scale(cfg.screenWidthDp, displayWidthDp(base, cfg)) ?: return null
+        if (cfg.screenWidthDp <= 0 || cfg.screenHeightDp <= 0) return null
+        val (displayW, displayH) = displayDimensionsDp(base, cfg)
+        val scale = scaleForCanvas(
+            windowWidthDp = cfg.screenWidthDp,
+            windowHeightDp = cfg.screenHeightDp,
+            displayWidthDp = displayW,
+            displayHeightDp = displayH,
+        ) ?: return null
         return Configuration().apply {
             densityDpi = (cfg.densityDpi * scale).roundToInt().coerceAtLeast(1)
             screenWidthDp = (cfg.screenWidthDp / scale).roundToInt()
@@ -139,18 +154,50 @@ object AdaptiveDensity {
         return if (widthDp >= MIN_WIDTH_DP) null else widthDp.toFloat() / MIN_WIDTH_DP
     }
 
-    private fun displayWidthDp(base: Context, cfg: Configuration): Int {
-        if (cfg.densityDpi <= 0) return 0
-        val px = runCatching {
-            val wm = base.getSystemService(WindowManager::class.java) ?: return@runCatching 0
+    internal fun scaleForCanvas(
+        windowWidthDp: Int,
+        windowHeightDp: Int,
+        displayWidthDp: Int,
+        displayHeightDp: Int,
+    ): Float? {
+        if (windowWidthDp <= 0 || windowHeightDp <= 0) return null
+        val isLandscape = windowWidthDp >= windowHeightDp
+        if (!isLandscape) {
+            return scale(windowWidthDp, displayWidthDp)
+        }
+        val effectiveW = if (displayWidthDp > 0) maxOf(displayWidthDp, displayHeightDp) else windowWidthDp
+        val effectiveH = if (displayHeightDp > 0) minOf(displayWidthDp, displayHeightDp) else windowHeightDp
+
+        // Ignore small split-screen / PiP windows hosted on an already roomy display.
+        if (effectiveW >= CANONICAL_LANDSCAPE_MIN_WIDTH_DP &&
+            effectiveH >= CANONICAL_LANDSCAPE_MIN_HEIGHT_DP
+        ) {
+            return null
+        }
+
+        val scaleW = effectiveW.toFloat() / CANONICAL_LANDSCAPE_MIN_WIDTH_DP
+        val scaleH = effectiveH.toFloat() / CANONICAL_LANDSCAPE_MIN_HEIGHT_DP
+        val requiredScale = min(scaleW, scaleH)
+        return if (requiredScale < 0.995f) requiredScale.coerceAtLeast(0.45f) else null
+    }
+
+    private fun displayDimensionsDp(base: Context, cfg: Configuration): Pair<Int, Int> {
+        if (cfg.densityDpi <= 0) return 0 to 0
+        val (pxW, pxH) = runCatching {
+            val wm = base.getSystemService(WindowManager::class.java) ?: return@runCatching 0 to 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                wm.maximumWindowMetrics.bounds.width()
+                val bounds = wm.maximumWindowMetrics.bounds
+                bounds.width() to bounds.height()
             } else {
                 @Suppress("DEPRECATION")
-                DisplayMetrics().also { wm.defaultDisplay.getRealMetrics(it) }.widthPixels
+                val dm = DisplayMetrics().also { wm.defaultDisplay.getRealMetrics(it) }
+                dm.widthPixels to dm.heightPixels
             }
-        }.getOrDefault(0)
-        return if (px > 0) (px * DisplayMetrics.DENSITY_DEFAULT.toFloat() / cfg.densityDpi).roundToInt() else 0
+        }.getOrDefault(0 to 0)
+        if (pxW <= 0 || pxH <= 0) return 0 to 0
+        val wDp = (pxW * DisplayMetrics.DENSITY_DEFAULT.toFloat() / cfg.densityDpi).roundToInt()
+        val hDp = (pxH * DisplayMetrics.DENSITY_DEFAULT.toFloat() / cfg.densityDpi).roundToInt()
+        return wDp to hDp
     }
 }
 

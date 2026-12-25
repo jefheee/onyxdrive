@@ -2,6 +2,16 @@ package com.onyxdrive.carhub.media
 
 import androidx.media3.common.PlaybackException
 
+/**
+ * Identifies the active media source inside OnyxDrive's internal [CarPlaybackController]
+ * so TV Aberta and YouTube Audio Mode never bleed metadata or overlays into each other.
+ */
+enum class PlaybackSource {
+    NONE,
+    IPTV,
+    YOUTUBE_AUDIO
+}
+
 data class CarPlaybackState(
     val isPlaying: Boolean = false,
     val title: String = "",
@@ -9,11 +19,12 @@ data class CarPlaybackState(
     val currentUrl: String? = null,
     val isAudioOnly: Boolean = false,
     val isBuffering: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val source: PlaybackSource = PlaybackSource.NONE
 )
 
 /**
- * Pure, deterministic state transition & network-recovery helpers for CarPlaybackController.
+ * Pure, deterministic state transition & network-recovery helpers for [CarPlaybackController].
  */
 object CarMediaReducer {
 
@@ -54,15 +65,43 @@ object CarMediaReducer {
         previous: CarPlaybackState,
         url: String,
         title: String,
-        subtitle: String
+        subtitle: String,
+        source: PlaybackSource = PlaybackSource.IPTV
     ): CarPlaybackState {
+        // Switching away from YouTube Audio Mode into TV Aberta restores video by default
+        val keepAudioOnly = if (previous.source == PlaybackSource.YOUTUBE_AUDIO && source == PlaybackSource.IPTV) {
+            false
+        } else {
+            previous.isAudioOnly
+        }
         return previous.copy(
             isPlaying = false,
             title = title,
             subtitle = subtitle,
             currentUrl = url,
+            isAudioOnly = keepAudioOnly,
             isBuffering = true,
-            errorMessage = null
+            errorMessage = null,
+            source = source
+        )
+    }
+
+    fun onYouTubeAudioSelected(
+        previous: CarPlaybackState,
+        url: String,
+        title: String,
+        isDirectStream: Boolean = false
+    ): CarPlaybackState {
+        val cleanTitle = title.trim().ifBlank { "YouTube • Modo Áudio" }
+        return previous.copy(
+            isPlaying = !isDirectStream,
+            title = cleanTitle,
+            subtitle = "YouTube • Modo Áudio",
+            currentUrl = url,
+            isAudioOnly = true,
+            isBuffering = isDirectStream,
+            errorMessage = null,
+            source = PlaybackSource.YOUTUBE_AUDIO
         )
     }
 
@@ -94,6 +133,15 @@ object CarMediaReducer {
             isPlaying = false,
             isBuffering = willRetry,
             errorMessage = message
+        )
+    }
+
+    fun onStopped(previous: CarPlaybackState): CarPlaybackState {
+        return previous.copy(
+            isPlaying = false,
+            isBuffering = false,
+            errorMessage = null,
+            source = PlaybackSource.NONE
         )
     }
 }

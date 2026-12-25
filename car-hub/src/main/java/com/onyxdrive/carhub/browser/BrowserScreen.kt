@@ -55,7 +55,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -83,18 +82,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.onyxdrive.carhub.youtube.FloatingScrollAssistButton
 import kotlinx.coroutines.launch
+
+private const val BROWSER_SCROLL_STEP_PX = 360
 
 @Composable
 fun BrowserScreen(
     bookmarkRepository: BookmarkRepository,
     initialUrl: String?,
     onNavigateHome: () -> Unit,
+    isDarkTheme: Boolean = (LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES,
+    isTabActive: Boolean = true,
+    onLastMediaChanged: (title: String, url: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val isNightMode = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
@@ -130,7 +133,26 @@ fun BrowserScreen(
     }
 
     LaunchedEffect(activeTab?.id, activeTab?.url) {
-        addressInput = activeTab?.url.orEmpty()
+        val url = activeTab?.url.orEmpty()
+        addressInput = url
+        if (BookmarkManager.isActiveWebsiteUrl(url)) {
+            val title = activeTab?.title?.takeIf { it.isNotBlank() } ?: BookmarkManager.displayTitleForUrl(url)
+            onLastMediaChanged(title, url)
+        }
+    }
+
+    // Live Day/Night synchronization across all WebView tabs
+    LaunchedEffect(isDarkTheme) {
+        tabManager.applyThemeToAll(isDarkTheme)
+    }
+
+    // Pause inactive WebViews to save battery & CPU when user leaves this tab
+    LaunchedEffect(isTabActive) {
+        if (isTabActive) {
+            tabManager.resumeActive()
+        } else {
+            tabManager.pauseAll()
+        }
     }
 
     DisposableEffect(tabManager) {
@@ -142,11 +164,14 @@ fun BrowserScreen(
         }
     }
 
-    val surfaceBg = if (isNightMode) Color(0xFF0E1117) else MaterialTheme.colorScheme.background
-    val toolbarBg = if (isNightMode) Color(0xFF171B24) else MaterialTheme.colorScheme.surfaceContainerHigh
-    val cardBg = if (isNightMode) Color(0xFF1C2230) else MaterialTheme.colorScheme.surfaceContainer
-    val primaryText = if (isNightMode) Color(0xFFF3F6FA) else MaterialTheme.colorScheme.onSurface
-    val secondaryText = if (isNightMode) Color(0xFFA0AEC0) else MaterialTheme.colorScheme.onSurfaceVariant
+    // Chevrolet Onix Plus LTZ OEM Palette
+    val surfaceBg = if (isDarkTheme) Color(0xFF07080A) else Color(0xFFEEF1F5)
+    val toolbarBg = if (isDarkTheme) Color(0xFF101318) else Color(0xFFFFFFFF)
+    val cardBg = if (isDarkTheme) Color(0xFF171B22) else Color(0xFFE6EBF2)
+    val borderCol = if (isDarkTheme) Color(0xFF222730) else Color(0xFFD6DCE5)
+    val primaryText = if (isDarkTheme) Color(0xFFF3F5F8) else Color(0xFF0E1116)
+    val secondaryText = if (isDarkTheme) Color(0xFF9AA3B2) else Color(0xFF4E5868)
+    val accentBlue = if (isDarkTheme) Color(0xFF2196F3) else Color(0xFF0284C7)
 
     val currentUrl = activeTab?.url.orEmpty()
     val matchingBookmark = remember(bookmarks, currentUrl) {
@@ -179,9 +204,10 @@ fun BrowserScreen(
         }
 
         isVoiceListening = true
-        voiceStatusMessage = "Ouvindo busca por voz..."
+        voiceStatusMessage = "Ouvindo busca por voz (PT-BR)..."
         activeVoiceRecognizer = SpeechRecognitionBridge.startToolbarVoiceSearch(
             context = context,
+            languageTag = "pt-BR",
             onPartialResult = { partial -> addressInput = partial },
             onFinalResult = { spoken ->
                 isVoiceListening = false
@@ -204,18 +230,19 @@ fun BrowserScreen(
             .background(surfaceBg)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Car-Optimized Browser Toolbar (56dp touch targets)
+            // Compact OEM Car Browser Toolbar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(toolbarBg)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .border(1.dp, borderCol)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 CarToolbarIconButton(
                     icon = Icons.Rounded.Home,
-                    contentDescription = "Início do Hub",
+                    contentDescription = "Início do Navegador",
                     onClick = {
                         if (currentUrl.isNotBlank()) {
                             tabManager.showStartPageInActiveTab()
@@ -260,12 +287,13 @@ fun BrowserScreen(
                     onValueChange = { addressInput = it },
                     modifier = Modifier
                         .weight(1f)
-                        .height(56.dp),
+                        .height(48.dp),
                     singleLine = true,
                     placeholder = {
                         Text(
                             text = "Pesquisar ou digitar URL (Netflix, Globoplay...)",
                             color = secondaryText,
+                            fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -274,20 +302,20 @@ fun BrowserScreen(
                         if (addressInput.isNotBlank()) {
                             FilledTonalIconButton(
                                 onClick = { addressInput = "" },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Limpar")
+                                Icon(Icons.Rounded.Close, contentDescription = "Limpar", modifier = Modifier.size(16.dp))
                             }
                         }
                     },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = cardBg,
                         unfocusedContainerColor = cardBg,
                         focusedTextColor = primaryText,
                         unfocusedTextColor = primaryText,
-                        focusedBorderColor = Color(0xFF4F8CFF),
-                        unfocusedBorderColor = Color.Transparent
+                        focusedBorderColor = accentBlue,
+                        unfocusedBorderColor = borderCol
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(
@@ -305,7 +333,7 @@ fun BrowserScreen(
                     icon = Icons.Rounded.Mic,
                     contentDescription = "Busca por voz",
                     onClick = { triggerVoiceSearch() },
-                    containerColor = if (isVoiceListening) Color(0xFFE53935) else cardBg,
+                    containerColor = if (isVoiceListening) Color(0xFFEF4444) else cardBg,
                     contentColor = if (isVoiceListening) Color.White else primaryText
                 )
 
@@ -324,47 +352,51 @@ fun BrowserScreen(
                         }
                     },
                     containerColor = cardBg,
-                    contentColor = if (matchingBookmark != null) Color(0xFFFFC107) else primaryText
+                    contentColor = if (matchingBookmark != null) Color(0xFFD4A017) else primaryText
                 )
 
                 // User-Agent Switcher (Mobile / Desktop / Android TV)
                 val uaMode = activeTab?.userAgentMode ?: UserAgentMode.MOBILE
                 FilledTonalButton(
                     onClick = { tabManager.cycleUserAgentInActiveTab() },
-                    modifier = Modifier.height(56.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp)
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Devices,
                         contentDescription = "Perfil de navegador",
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = uaMode.shortLabel,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 
                 // Multi-Tab Switcher Button
                 FilledTonalButton(
                     onClick = { showTabDrawer = !showTabDrawer },
-                    modifier = Modifier.height(56.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp)
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Tab,
                         contentDescription = "Abas abertas",
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = "${tabs.size}",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -375,8 +407,8 @@ fun BrowserScreen(
                     progress = { (activeTab.progress.coerceIn(5, 100)) / 100f },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp),
-                    color = Color(0xFF4F8CFF),
+                        .height(2.dp),
+                    color = accentBlue,
                     trackColor = Color.Transparent
                 )
             }
@@ -386,22 +418,22 @@ fun BrowserScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF1F2A44))
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .background(accentBlue.copy(alpha = 0.16f))
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = voiceStatusMessage.orEmpty(),
-                        color = Color.White,
-                        fontSize = 14.sp,
+                        color = primaryText,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                     FilledTonalIconButton(
                         onClick = { voiceStatusMessage = null },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(32.dp)
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Fechar aviso")
+                        Icon(Icons.Rounded.Close, contentDescription = "Fechar aviso", modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -415,7 +447,8 @@ fun BrowserScreen(
                 if (activeTab == null || activeTab.url.isBlank()) {
                     BookmarksStartPage(
                         bookmarks = bookmarks,
-                        cardBg = cardBg,
+                        cardBg = toolbarBg,
+                        borderCol = borderCol,
                         primaryText = primaryText,
                         secondaryText = secondaryText,
                         onOpenBookmark = { item -> tabManager.loadUrlInActiveTab(item.url) },
@@ -436,7 +469,7 @@ fun BrowserScreen(
                         update = { container ->
                             val webView = tabManager.getOrCreateWebView(
                                 tabId = tabId,
-                                isNightMode = isNightMode,
+                                isNightMode = isDarkTheme,
                                 callbacksBuilder = { currentTabId ->
                                     BrowserCallbacks(
                                         onUrlChange = { url ->
@@ -476,6 +509,10 @@ fun BrowserScreen(
                                             } else {
                                                 request.deny()
                                             }
+                                        },
+                                        onPageFinishedHook = { wv, url ->
+                                            val isYt = url?.contains("youtube.com", ignoreCase = true) == true
+                                            WebViewThemeSync.applyTheme(wv, isDark = isDarkTheme, isYouTube = isYt)
                                         }
                                     )
                                 },
@@ -495,6 +532,27 @@ fun BrowserScreen(
                             }
                         }
                     )
+
+                    // Right-edge ▲ / ▼ smooth scroll assist buttons
+                    if (fullscreenView == null && !showTabDrawer) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            FloatingScrollAssistButton(
+                                isUp = true,
+                                isNightMode = isDarkTheme,
+                                onClick = { tabManager.scrollActiveBy(-BROWSER_SCROLL_STEP_PX) }
+                            )
+                            FloatingScrollAssistButton(
+                                isUp = false,
+                                isNightMode = isDarkTheme,
+                                onClick = { tabManager.scrollActiveBy(BROWSER_SCROLL_STEP_PX) }
+                            )
+                        }
+                    }
                 }
 
                 // Multi-Tab Drawer Overlay
@@ -504,6 +562,7 @@ fun BrowserScreen(
                         activeTabId = activeTabId,
                         panelBg = toolbarBg,
                         cardBg = cardBg,
+                        accentBlue = accentBlue,
                         primaryText = primaryText,
                         secondaryText = secondaryText,
                         onSelectTab = { id ->
@@ -550,12 +609,12 @@ fun BrowserScreen(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(16.dp)
-                        .height(56.dp),
-                    shape = RoundedCornerShape(24.dp)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Rounded.CloseFullscreen, contentDescription = "Sair da tela cheia")
                     Spacer(Modifier.width(8.dp))
-                    Text("Sair Tela Cheia", fontWeight = FontWeight.SemiBold)
+                    Text("Sair Tela Cheia", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -566,6 +625,7 @@ fun BrowserScreen(
 private fun BookmarksStartPage(
     bookmarks: List<BookmarkItem>,
     cardBg: Color,
+    borderCol: Color,
     primaryText: Color,
     secondaryText: Color,
     onOpenBookmark: (BookmarkItem) -> Unit,
@@ -574,7 +634,7 @@ private fun BookmarksStartPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(20.dp)
+            .padding(16.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -585,44 +645,44 @@ private fun BookmarksStartPage(
                 Text(
                     text = "Streamings & Favoritos",
                     color = primaryText,
-                    fontSize = 22.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Suporte Widevine DRM, Tela Cheia e User-Agent Mobile / PC / TV",
+                    text = "Suporte Widevine DRM, Tela Cheia e tema sincronizado",
                     color = secondaryText,
-                    fontSize = 13.sp
+                    fontSize = 12.sp
                 )
             }
 
             FilledTonalButton(
                 onClick = onResetDefaults,
-                modifier = Modifier.height(52.dp),
-                shape = RoundedCornerShape(18.dp)
+                modifier = Modifier.height(44.dp),
+                shape = RoundedCornerShape(14.dp)
             ) {
-                Icon(Icons.Rounded.RestartAlt, contentDescription = null)
+                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Restaurar Padrões")
+                Text("Restaurar Padrões", maxLines = 1, softWrap = false)
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 180.dp),
+            columns = GridCells.Adaptive(minSize = 190.dp),
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(bookmarks, key = { it.id }) { item ->
                 val accent = Color(item.accentColorHex)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(124.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .height(104.dp)
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable { onOpenBookmark(item) },
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = cardBg
                 ) {
                     Row(
@@ -630,24 +690,24 @@ private fun BookmarksStartPage(
                             .fillMaxSize()
                             .border(
                                 width = 1.dp,
-                                color = accent.copy(alpha = 0.35f),
-                                shape = RoundedCornerShape(24.dp)
+                                color = borderCol,
+                                shape = RoundedCornerShape(20.dp)
                             )
-                            .padding(16.dp),
+                            .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(accent.copy(alpha = 0.22f)),
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(accent.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = item.iconLabel.take(2),
                                 color = accent,
-                                fontSize = 20.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
@@ -656,12 +716,12 @@ private fun BookmarksStartPage(
                             Text(
                                 text = item.title,
                                 color = primaryText,
-                                fontSize = 17.sp,
+                                fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(3.dp))
                             Text(
                                 text = BookmarkManager.displayHostForUrl(item.url),
                                 color = secondaryText,
@@ -683,6 +743,7 @@ private fun TabsOverlayPanel(
     activeTabId: Long?,
     panelBg: Color,
     cardBg: Color,
+    accentBlue: Color,
     primaryText: Color,
     secondaryText: Color,
     onSelectTab: (Long) -> Unit,
@@ -700,7 +761,7 @@ private fun TabsOverlayPanel(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .width(340.dp)
+                .width(320.dp)
                 .background(panelBg)
                 .clickable(enabled = false) {}
                 .padding(16.dp)
@@ -713,18 +774,18 @@ private fun TabsOverlayPanel(
                 Text(
                     text = "Abas (${tabs.size}/${TabManager.DEFAULT_MAX_TABS})",
                     color = primaryText,
-                    fontSize = 19.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
                 FilledTonalButton(
                     onClick = onAddTab,
                     enabled = tabs.size < TabManager.DEFAULT_MAX_TABS,
-                    modifier = Modifier.height(48.dp),
-                    shape = RoundedCornerShape(16.dp)
+                    modifier = Modifier.height(44.dp),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text("Nova")
+                    Text("Nova", maxLines = 1, softWrap = false)
                 }
             }
 
@@ -739,29 +800,29 @@ private fun TabsOverlayPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(if (isSelected) Color(0xFF283552) else cardBg)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isSelected) accentBlue.copy(alpha = 0.16f) else cardBg)
                             .border(
                                 width = if (isSelected) 1.5.dp else 0.dp,
-                                color = if (isSelected) Color(0xFF4F8CFF) else Color.Transparent,
-                                shape = RoundedCornerShape(20.dp)
+                                color = if (isSelected) accentBlue else Color.Transparent,
+                                shape = RoundedCornerShape(16.dp)
                             )
                             .clickable { onSelectTab(tab.id) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Language,
                             contentDescription = null,
-                            tint = if (isSelected) Color(0xFF6EA8FE) else secondaryText,
-                            modifier = Modifier.size(22.dp)
+                            tint = if (isSelected) accentBlue else secondaryText,
+                            modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = tab.title.ifBlank { "Nova Aba" },
                                 color = primaryText,
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -769,17 +830,17 @@ private fun TabsOverlayPanel(
                             Text(
                                 text = tab.url.ifBlank { "Página Inicial • ${tab.userAgentMode.displayName}" },
                                 color = secondaryText,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         FilledTonalIconButton(
                             onClick = { onCloseTab(tab.id) },
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(40.dp),
                             shape = CircleShape
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Fechar aba")
+                            Icon(Icons.Rounded.Close, contentDescription = "Fechar aba", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -800,19 +861,17 @@ private fun CarToolbarIconButton(
     FilledTonalIconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(56.dp),
-        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.size(48.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = containerColor,
-            contentColor = contentColor,
-            disabledContainerColor = containerColor.copy(alpha = 0.4f),
-            disabledContentColor = contentColor.copy(alpha = 0.35f)
+            contentColor = contentColor
         )
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(22.dp)
         )
     }
 }

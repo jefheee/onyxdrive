@@ -43,7 +43,7 @@ class CarConnectionWatcher : Service() {
     private var connectionReceiver: BroadcastReceiver? = null
     private var unlockReceiver: BroadcastReceiver? = null
     private var wasConnected: Boolean = false
-    private var dimEnabled: Boolean = false
+    private var dimEnabled: Boolean = true
 
     override fun onBind(intent: Intent?): IBinder? = null
 

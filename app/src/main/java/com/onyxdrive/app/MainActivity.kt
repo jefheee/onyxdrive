@@ -1,7 +1,9 @@
 package com.onyxdrive.app
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,11 +12,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.onyxdrive.companion.CompanionScreen
+import com.onyxdrive.companion.OnixOemColors
 import com.onyxdrive.companion.SetupChecklist
 
 class MainActivity : ComponentActivity() {
@@ -32,7 +36,28 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            OnyxCompanionTheme {
+            val isDark = isSystemInDarkTheme()
+            SideEffect {
+                val statusStyle = if (isDark) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                val navStyle = if (isDark) {
+                    SystemBarStyle.dark(AndroidColor.parseColor("#101318"))
+                } else {
+                    SystemBarStyle.light(
+                        AndroidColor.parseColor("#FFFFFF"),
+                        AndroidColor.parseColor("#101318")
+                    )
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = statusStyle,
+                    navigationBarStyle = navStyle
+                )
+            }
+
+            OnyxCompanionTheme(darkTheme = isDark) {
                 CompanionScreen(
                     refreshSignal = permissionRefreshTick,
                     onRequestPermissions = { permissions ->
@@ -50,42 +75,53 @@ class MainActivity : ComponentActivity() {
 }
 
 private val OnyxDarkColors = darkColorScheme(
-    primary = Color(0xFF38BDF8),
-    onPrimary = Color(0xFF041A27),
-    primaryContainer = Color(0xFF0C364D),
-    onPrimaryContainer = Color(0xFFC9EEFF),
-    secondary = Color(0xFF818CF8),
-    onSecondary = Color(0xFF0F1336),
-    secondaryContainer = Color(0xFF1F2747),
-    onSecondaryContainer = Color(0xFFDDE2FF),
-    background = Color(0xFF0B0E14),
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF0E121A),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF1A2130),
-    onSurfaceVariant = Color(0xFF9AA7BD),
-    surfaceContainerLowest = Color(0xFF0A0D13),
-    surfaceContainerLow = Color(0xFF121722),
-    surfaceContainer = Color(0xFF161C29),
-    surfaceContainerHigh = Color(0xFF1D2434),
-    surfaceContainerHighest = Color(0xFF242D40),
-    outline = Color(0xFF334155),
-    outlineVariant = Color(0xFF243043)
+    primary = OnixOemColors.DarkAccent,
+    onPrimary = Color.White,
+    primaryContainer = OnixOemColors.DarkAccentContainer,
+    onPrimaryContainer = Color(0xFFD6ECFF),
+    secondary = OnixOemColors.ChevyGold,
+    onSecondary = Color(0xFF1A1404),
+    secondaryContainer = Color(0xFF2B230E),
+    onSecondaryContainer = Color(0xFFF7E2A4),
+    background = OnixOemColors.DarkBackground,
+    onBackground = OnixOemColors.DarkTextPrimary,
+    surface = OnixOemColors.DarkSurface,
+    onSurface = OnixOemColors.DarkTextPrimary,
+    surfaceVariant = OnixOemColors.DarkSurfaceElevated,
+    onSurfaceVariant = OnixOemColors.DarkTextSecondary,
+    surfaceContainerLowest = OnixOemColors.DarkBackground,
+    surfaceContainerLow = OnixOemColors.DarkSurface,
+    surfaceContainer = OnixOemColors.DarkSurface,
+    surfaceContainerHigh = OnixOemColors.DarkSurfaceElevated,
+    surfaceContainerHighest = OnixOemColors.DarkSurfaceHighest,
+    outline = OnixOemColors.DarkBorder,
+    outlineVariant = OnixOemColors.DarkBorder,
+    error = OnixOemColors.StatusDangerDark
 )
 
 private val OnyxLightColors = lightColorScheme(
-    primary = Color(0xFF0284C7),
+    primary = OnixOemColors.LightAccent,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0F2FE),
-    onPrimaryContainer = Color(0xFF082F49),
-    secondary = Color(0xFF4F46E5),
+    primaryContainer = OnixOemColors.LightAccentContainer,
+    onPrimaryContainer = Color(0xFF072D47),
+    secondary = OnixOemColors.ChevyGoldDark,
     onSecondary = Color.White,
-    background = Color(0xFFF8FAFC),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFE2E8F0),
-    onSurfaceVariant = Color(0xFF475569)
+    secondaryContainer = Color(0xFFF9EFC9),
+    onSecondaryContainer = Color(0xFF3A2C03),
+    background = OnixOemColors.LightBackground,
+    onBackground = OnixOemColors.LightTextPrimary,
+    surface = OnixOemColors.LightSurface,
+    onSurface = OnixOemColors.LightTextPrimary,
+    surfaceVariant = OnixOemColors.LightSurfaceElevated,
+    onSurfaceVariant = OnixOemColors.LightTextSecondary,
+    surfaceContainerLowest = OnixOemColors.LightSurface,
+    surfaceContainerLow = OnixOemColors.LightSurfaceElevated,
+    surfaceContainer = OnixOemColors.LightSurface,
+    surfaceContainerHigh = OnixOemColors.LightSurfaceElevated,
+    surfaceContainerHighest = OnixOemColors.LightSurfaceHighest,
+    outline = OnixOemColors.LightBorder,
+    outlineVariant = OnixOemColors.LightBorder,
+    error = OnixOemColors.StatusDangerLight
 )
 
 @Composable

@@ -269,7 +269,8 @@ class SpeechRecognitionBridge(
             context: Context,
             onPartialResult: (String) -> Unit,
             onFinalResult: (String) -> Unit,
-            onError: (String) -> Unit
+            onError: (String) -> Unit,
+            languageTag: String = "pt-BR"
         ): SpeechRecognizer? {
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                 onError("Reconhecimento de voz indisponível")
@@ -320,7 +321,8 @@ class SpeechRecognitionBridge(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag.ifBlank { Locale.getDefault().toLanguageTag() })
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag.ifBlank { "pt-BR" })
             }
             recognizer.startListening(intent)
             return recognizer

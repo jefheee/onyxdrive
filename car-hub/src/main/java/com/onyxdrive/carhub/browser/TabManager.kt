@@ -244,6 +244,31 @@ class TabManager(
         }
     }
 
+    fun applyThemeToAll(isDark: Boolean) {
+        webViews.values.forEach { wv ->
+            val isYt = wv.url?.contains("youtube.com", ignoreCase = true) == true
+            WebViewThemeSync.applyTheme(wv, isDark = isDark, isYouTube = isYt)
+        }
+    }
+
+    fun pauseAll() {
+        webViews.values.forEach { wv ->
+            wv.onPause()
+        }
+    }
+
+    fun resumeActive() {
+        val activeId = _activeTabIdFlow.value ?: return
+        webViews[activeId]?.apply {
+            visibility = View.VISIBLE
+            onResume()
+        }
+    }
+
+    fun scrollActiveBy(deltaY: Int) {
+        getActiveWebView()?.evaluateJavascript(WebViewThemeSync.buildSmoothScrollJs(deltaY), null)
+    }
+
     fun releaseAll() {
         speechBridges.values.forEach { it.destroy() }
         speechBridges.clear()

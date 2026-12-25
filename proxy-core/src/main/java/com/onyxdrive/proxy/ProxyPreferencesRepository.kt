@@ -47,9 +47,15 @@ class ProxyPreferencesRepository internal constructor(
                 dpiPreset = prefs[KEY_DPI]
                     ?.let { name -> DpiPreset.entries.firstOrNull { it.name == name } }
                     ?: DpiPreset.DPI_145,
-                dimPhoneScreen = prefs[KEY_DIM_PHONE_SCREEN] ?: false,
+                dimPhoneScreen = prefs[KEY_DIM_PHONE_SCREEN] ?: true,
                 solarNightModeFallback = prefs[KEY_SOLAR_NIGHT_MODE_FALLBACK] ?: false,
-                lockLandscapeOnMirror = prefs[KEY_LOCK_LANDSCAPE_ON_MIRROR] ?: true
+                lockLandscapeOnMirror = prefs[KEY_LOCK_LANDSCAPE_ON_MIRROR] ?: true,
+                dataSaverEnabled = prefs[KEY_DATA_SAVER_ENABLED] ?: true,
+                dataSaverLevel = prefs[KEY_DATA_SAVER_LEVEL]
+                    ?.let { name -> DataSaverLevel.entries.firstOrNull { it.name == name } }
+                    ?: DataSaverLevel.BALANCED,
+                audioOnlyDisablesVideo = prefs[KEY_AUDIO_ONLY_DISABLES_VIDEO] ?: true,
+                autoThemeSync = prefs[KEY_AUTO_THEME_SYNC] ?: true
             )
         }
 
@@ -110,6 +116,30 @@ class ProxyPreferencesRepository internal constructor(
         }
     }
 
+    suspend fun updateDataSaverEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DATA_SAVER_ENABLED] = enabled
+        }
+    }
+
+    suspend fun updateDataSaverLevel(level: DataSaverLevel) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DATA_SAVER_LEVEL] = level.name
+        }
+    }
+
+    suspend fun updateAudioOnlyDisablesVideo(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_AUDIO_ONLY_DISABLES_VIDEO] = enabled
+        }
+    }
+
+    suspend fun updateAutoThemeSync(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_AUTO_THEME_SYNC] = enabled
+        }
+    }
+
     /** Persists the last matched car Bluetooth MAC address for faster presence matching & reconnects. */
     internal suspend fun getLastCarAddress(): String? = dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
@@ -138,6 +168,10 @@ class ProxyPreferencesRepository internal constructor(
         val KEY_DIM_PHONE_SCREEN = booleanPreferencesKey("dim_phone_screen")
         val KEY_SOLAR_NIGHT_MODE_FALLBACK = booleanPreferencesKey("solar_night_mode_fallback")
         val KEY_LOCK_LANDSCAPE_ON_MIRROR = booleanPreferencesKey("lock_landscape_on_mirror")
+        val KEY_DATA_SAVER_ENABLED = booleanPreferencesKey("data_saver_enabled")
+        val KEY_DATA_SAVER_LEVEL = stringPreferencesKey("data_saver_level")
+        val KEY_AUDIO_ONLY_DISABLES_VIDEO = booleanPreferencesKey("audio_only_disables_video")
+        val KEY_AUTO_THEME_SYNC = booleanPreferencesKey("auto_theme_sync")
         val KEY_LAST_CAR_MAC = stringPreferencesKey("last_car_bluetooth_mac")
     }
 }
